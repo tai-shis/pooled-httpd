@@ -67,5 +67,11 @@ One row per test. Each ticket's author adds rows as their tests land.
 | `test_log_request_no_destinations` | Nothing to write to | `NULL` path, stderr off | `SUCCESS`; nothing written | PASS |
 | `test_log_request_write_failure` | A failed `write()` is reported | Path `/dev/full` (every write fails with `ENOSPC`) | `ERROR` | PASS |
 | `test_log_request_concurrent` | Lines from different threads never mix | 8 threads × 1,000 calls; each thread uses its index as `wait_ms` | Every call returns `SUCCESS`; 8,000 lines, each well formed; 1,000 lines per thread | PASS |
+| `test_valid_route` | A valid route/request is accepted w/ correct return codes | `"GET /fast HTTP/1.1\r\n\r\n"` | `request_parse()` returns `REQ_OK` and `id == ROUTE_FAST` | PASS |
+| `test_unknown_404` | Unknown route return 404 when `request_parse()` tries to parse the request | `"GET /unknown HTTP/1.1\r\n\r\n"` | `request_parse()` returns `REQ_NOT_FOUND` and `id == ROUTE_UNKNOWN` | PASS |
+| `test_bad_method_405` | Bad/invalid method in request is rejected | `"DELETE /fast HTTP/1.1\r\n\r\n"`, `"POST /api HTTP/1.1\r\n\r\n"`, `"get /slow HTTP/1.1\r\n\r\n"` | `request_parse()` returns `REQ_NOT_ALLOWED` for each input | PASS |
+| `test_garbage_400` | All empty requests, junk strings, and malformed return `REQ_BAD_REQ`| `"garbage\r\n\r\n"`, `"GET /fast\r\n\r\n"`, `"GET /fast HTTP/1.1 junk\r\n\r\n"`, `"GET /fast FTP/1.1\r\n\r\n"`, `"GET /fast HTTP/1.1"`, `""` | `request_parse()` returns `REQ_BAD_REQ` for each request string | PASS |  
+| `test_null_inputs` | Null inputs return `REQ_BAD_REQ` | `request` is null; `id` is null | `REQ_BAD_REQ` from `request_parse()` | PASS |
+| `test_overlong_line_400` | First line of request exceeding limits is rejected | 400 'a' characters for the path | `REQ_BAD_REQ` | PASS |  
 
 `log_request()` also returns `ERROR` when `snprintf` truncates the line. That case has no test: even `DBL_MAX` printed with `%.3f` fits well inside `MAX_LOG_BUFFER`, so it cannot be reached through the public function. The check stays as a safety net.
