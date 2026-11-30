@@ -4,6 +4,7 @@
 
 // many of these functions were found online from a forum talking about
 // implementing a priority queue using a binary heap.
+// https://www.geeksforgeeks.org/dsa/introduction-to-min-heap-data-structure/ (modified from here)
 
 static bool is_higher_priority(const queue_item *a, const queue_item *b) {
     if (a->priority == b->priority) {
