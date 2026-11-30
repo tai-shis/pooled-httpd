@@ -220,14 +220,14 @@ Three tools are checking concurrency. Each run becomes a test plan entry.\
 **Out of scope:** HTTPS, POST bodies, chunked encoding, keep-alive, full HTTP/1.1 compliance, and changing settings mid-run (unless live controls are completed).
 
 # Open decisions, schedule, and change control
-**Five design decisions remain open and will be settled in this document as we make them**
+**Four design decisions remain open and will be settled in this document as we make them**
 - [ ] Signal handling: a dedicated `sigwait` thread or a flag handler
 - [ ] How the acceptor is woken at shutdown: close or `shutdown()` the listen fd, or a self-pipe
-- [ ] Default full-queue policy, block or reject (both are built and toggled by a flag for E5)
+- [x] Default full-queue policy, block or reject (both are built and toggled by a flag for E5): block, set with `--full`
 - [ ] Alpha and w sweep values (week 3)
 - [ ] Warm-up window length for benchmarks
 
-**Already decided:** priority mode reads the request line in the acceptor; one queue item struct serves both policies; tau has its own mutex; defaults are alpha = 0.5 and w = 1; and work is split into tickets that anyone on the team can take.
+**Already decided:** priority mode reads the request line in the acceptor; one queue item struct serves both policies; tau has its own mutex; defaults are alpha = 0.5 and w = 1; the full-queue default is block (`--full reject` for E5); and work is split into tickets that anyone on the team can take.
 
 ## Schedule
 1.  Nov 9 to 15: server (acceptor, parsing, routes, pool), FIFO and priority queue on semaphores, minimal request logging.
