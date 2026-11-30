@@ -34,6 +34,7 @@
 #define SND_WAIT_OOB -11      // config.c - Send Wait Time Out Of Bounds
 #define LOGPATH_TOO_LONG -12  // config.c - Log Path Too Long
 #define MALFORMED_ARGS -13    // config.c - optind does not match argc, so there's a malformed input
+#define INVALID_FULL_POLICY -14 // config.c - Full-queue policy is invalid
 
 // LOGGING
 #define MAX_LOG_BUFFER 4096
