@@ -3,6 +3,7 @@
 
 #include "queue.h"
 #include "service_time.h"
+#include "stats.h"
 
 typedef struct pool pool; /* opaque: thread ids and shared context live in pool.c */
 
@@ -12,13 +13,16 @@ typedef struct pool pool; /* opaque: thread ids and shared context live in pool.
  * receive_timeout_ms and send_timeout_ms are applied as SO_RCVTIMEO and
  * SO_SNDTIMEO on every client fd.
  *
- * The pool does NOT own `q` or `service_times`: the caller creates them
- * before pool_start() and destroys them after pool_stop().
+ * Every worker records its queue lock wait and each finished request into
+ * `server_stats`. Pass NULL when stats are off (--no-stats).
+ *
+ * The pool does NOT own `q`, `service_times`, or `server_stats`: the caller
+ * creates them before pool_start() and destroys them after pool_stop().
  *
  * Returns NULL on bad arguments or if a thread could not be created
  * (any threads already started are stopped first, which also shuts down `q`). */
-pool *pool_start(int worker_count, queue *q, service_time *service_times, int receive_timeout_ms,
-                 int send_timeout_ms);
+pool *pool_start(int worker_count, queue *q, service_time *service_times, stats *server_stats,
+                 int receive_timeout_ms, int send_timeout_ms);
 
 /* Calls shutdown_queue(q), joins every worker, then frees the pool.
  * Items still in the queue are served before workers exit.

@@ -9,6 +9,7 @@
 typedef struct {
     int             fd; // accpted client socket
     route_id        route;
+    struct timespec accept_time;  // CLOCK_MONOTONIC, set by acceptor
     struct timespec enqueue_time; // CLOCK_MONOTONIC, set by push
     int64_t         priority;     // priority policy only (enqueue_time + cost); FIFO ignores it
     int64_t         cost_ns;      // cost in nanoseconds (w * tao), set by acceptor
