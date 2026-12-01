@@ -140,9 +140,9 @@ static void *push_one_timed(void *arg) {
 static void *produce(void *arg) {
     producer_args *args = arg;
     for (int id = 0; id < args->item_count; id++) {
-        queue_item item = make_item(id);
-        args->statuses[id] =
-            args->use_try_push ? queue_try_push(args->q, item, NULL) : queue_push(args->q, item, NULL);
+        queue_item item    = make_item(id);
+        args->statuses[id] = args->use_try_push ? queue_try_push(args->q, item, NULL)
+                                                : queue_push(args->q, item, NULL);
     }
     return NULL;
 }
@@ -470,8 +470,9 @@ static void run_priority_pop_order(bool use_try_push) {
 
     int push_order[PRIORITY_ORDER_COUNT] = {3, 0, 4, 1, 2};
     for (int i = 0; i < PRIORITY_ORDER_COUNT; i++) {
-        queue_item   item   = make_costed_item(push_order[i], cost_steps(push_order[i]));
-        queue_status status = use_try_push ? queue_try_push(q, item, NULL) : queue_push(q, item, NULL);
+        queue_item   item = make_costed_item(push_order[i], cost_steps(push_order[i]));
+        queue_status status =
+            use_try_push ? queue_try_push(q, item, NULL) : queue_push(q, item, NULL);
         TEST_ASSERT_EQUAL_INT(QUEUE_OK, status);
     }
 

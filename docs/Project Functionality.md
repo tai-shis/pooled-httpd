@@ -123,14 +123,14 @@ Instrumentation is compiled into the server and times every request with CLOCK_M
 | -------- | -------- | ------------- |
 | Queue wait | enqueue -> dequeue | FIFO vs. priority, convoy effect, starvation |
 | Service time | dequeue -> done | Feeds tau; shows CPU contention
-| Server residence | accept -> done | Total time the server holds a request |
+| Server residence | accept -> done | Total time the server holds a request (not client latency, which the load generator measures) |
 | Lock wait | before lock -> acquired | Contention |
 
 We also record CPU time per request (`CLOCK_THREAD_CPUTIME_ID`), so service time minus CPU time is the time a worker was off the CPU. Voluntary and involuntary context switches come from `getrusage`, which is read *once* at *shutdown*. Client-side latency is measured by the load generator.
 - **Status:** one shared struct under a mutex, used by both models. Each thread updates it once per request
 - **Worker states:** each worker writes its entry, no lock. The stats thread is responsible for reading them
 - **Stats thread:** every ~100ms it locks the status struct to copy it. Prints after copy is complete
-- **Overhead check:** `-DSTATS=0` compile-time switch used to measure the instrumentation overhead.
+- **Overhead check:** `--no-stats` runtime flag (stats on by default) used to measure the instrumentation overhead. When off, the stats struct is never created and every stats call is a no-op.
 - **Output streams:** `stdout` carries line-buffered snapshots (t=12.3 rps=840 q=17/64 lockwait=3.1%...). Request lines, errors, and startup config go to `stderr`. Every request is logged to a file. CSV summaries are computed from request logs.
 - **Headless operation:** server never draws UI itself, so benchmarks run the same binary with no reader. If the reader stops reading the pipe, only the stats thread blocks, not the workers.
 

@@ -1,4 +1,5 @@
 #include "pool.h"
+#include "commonlib.h"
 #include "net_io.h"
 #include "request_log.h"
 #include "routes.h"
@@ -6,6 +7,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,16 +21,41 @@ struct pool {
     int           count;         /* threads actually started */
     queue        *q;             /* not owned */
     service_time *service_times; /* not owned */
+    stats        *server_stats;  /* not owned, NULL when stats are off */
     int           receive_timeout_ms;
     int           send_timeout_ms;
 };
 
+/* recorded times for a request */
+typedef struct {
+    struct timespec dequeue;     /* CLOCK_MONOTONIC */
+    struct timespec done;        /* CLOCK_MONOTONIC */
+    struct timespec dequeue_cpu; /* CLOCK_THREAD_CPUTIME_ID, only read when stats are on */
+    struct timespec done_cpu;    /* CLOCK_THREAD_CPUTIME_ID, only read when stats are on */
+} request_times;
+
 // helper functions
 
-static double current_seconds(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return now.tv_sec + now.tv_nsec / 1e9;
+static void read_clocks(struct timespec *wall, struct timespec *cpu, bool read_cpu) {
+    clock_gettime(CLOCK_MONOTONIC, wall);
+    if (read_cpu) {
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, cpu);
+    }
+}
+
+static void record_request(stats *server_stats, const queue_item *item,
+                           const request_times *times) {
+    if (!server_stats) {
+        return;
+    }
+
+    request_sample sample = {
+        .queue_wait_ns  = get_elapsed_ns(&item->enqueue_time, &times->dequeue),
+        .service_ns     = get_elapsed_ns(&times->dequeue, &times->done),
+        .cpu_service_ns = get_elapsed_ns(&times->dequeue_cpu, &times->done_cpu),
+        .end_to_end_ns  = get_elapsed_ns(&item->accept_time, &times->done),
+    };
+    stats_record_request(server_stats, &sample);
 }
 
 static void sleep_ms(long ms) {
@@ -67,11 +94,14 @@ static void read_request(int fd) {
 
 /* Handle one request. Always closes item.fd. */
 static void serve(pool *p, queue_item item, unsigned *seed) {
+    bool          measuring = p->server_stats != NULL;
+    request_times times     = {0};
+    read_clocks(&times.dequeue, &times.dequeue_cpu, measuring);
+
     set_send_timeout(item.fd, p->send_timeout_ms);
     set_receive_timeout(item.fd, p->receive_timeout_ms);
 
-    double            start = current_seconds();
-    const route_info *info  = route_get(item.route);
+    const route_info *info = route_get(item.route);
 
     if (info) {
         long mean   = (long)info->mean_ms;
@@ -93,26 +123,33 @@ static void serve(pool *p, queue_item item, unsigned *seed) {
 
     close(item.fd); /* always, even if the send failed */
 
+    read_clocks(&times.done, &times.done_cpu, measuring);
+
     if (info) {
-        service_time_update(p->service_times, item.route, current_seconds() - start);
+        int64_t service_ns = get_elapsed_ns(&times.dequeue, &times.done);
+        service_time_update(p->service_times, item.route, (double)service_ns / NS_PER_S);
     }
+    record_request(p->server_stats, &item, &times);
 }
 
 static void *worker_main(void *arg) {
-    pool      *p    = arg;
-    unsigned   seed = (unsigned)time(NULL) ^ (unsigned)(uintptr_t)&seed;
-    queue_item item;
+    pool            *p    = arg;
+    unsigned         seed = (unsigned)time(NULL) ^ (unsigned)(uintptr_t)&seed;
+    queue_item       item;
+    queue_lock_wait  lock_wait;
+    queue_lock_wait *lock_wait_out = p->server_stats ? &lock_wait : NULL;
 
     for (;;) {
-        if (queue_pop(p->q, &item) == QUEUE_SHUTDOWN) {
+        if (queue_pop(p->q, &item, lock_wait_out) == QUEUE_SHUTDOWN) {
             return NULL; /* shut down and drained */
         }
+        stats_record_lock_wait(p->server_stats, lock_wait_out);
         serve(p, item, &seed);
     }
 }
 
-pool *pool_start(int worker_count, queue *q, service_time *service_times, int receive_timeout_ms,
-                 int send_timeout_ms) {
+pool *pool_start(int worker_count, queue *q, service_time *service_times, stats *server_stats,
+                 int receive_timeout_ms, int send_timeout_ms) {
     if (worker_count < 1 || !q || !service_times) {
         return NULL;
     }
@@ -131,6 +168,7 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, int re
     }
     p->q                  = q;
     p->service_times      = service_times;
+    p->server_stats       = server_stats;
     p->receive_timeout_ms = receive_timeout_ms;
     p->send_timeout_ms    = send_timeout_ms;
 

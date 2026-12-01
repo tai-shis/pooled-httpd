@@ -1,6 +1,7 @@
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 #include "config.h"
 #include "constants.h"
@@ -12,6 +13,7 @@
 #include "queue.h"
 #include "routes.h"
 #include "service_time.h"
+#include "stats.h"
 
 #define LISTEN_BACKLOG 128
 
@@ -20,6 +22,7 @@ static volatile sig_atomic_t g_stop = 0;
 typedef struct {
     queue        *q;
     service_time *service_times;
+    stats        *server_stats; /* NULL when stats are off */
     full_policy   full;
     double        w;
     int           send_timeout_ms;
@@ -36,11 +39,12 @@ static int64_t get_cost_ns(const acceptor_context *acceptor, route_id route) {
     return (int64_t)(acceptor->w * tau_seconds * NS_PER_S);
 }
 
-static queue_status push_connection(const acceptor_context *acceptor, queue_item item) {
+static queue_status push_connection(const acceptor_context *acceptor, queue_item item,
+                                    queue_lock_wait *lock_wait) {
     if (acceptor->full == FULL_REJECT) {
-        return queue_try_push(acceptor->q, item);
+        return queue_try_push(acceptor->q, item, lock_wait);
     }
-    return queue_push(acceptor->q, item);
+    return queue_push(acceptor->q, item, lock_wait);
 }
 
 static void reject_connection(int fd, int send_timeout_ms) {
@@ -58,12 +62,18 @@ static void enqueue_connection(int fd, void *ctx) {
                          .route   = route,
                          .cost_ns = get_cost_ns(acceptor, route),
     };
+    clock_gettime(CLOCK_MONOTONIC, &item.accept_time);
 
-    queue_status status = push_connection(acceptor, item);
+    queue_lock_wait  lock_wait;
+    queue_lock_wait *lock_wait_out = acceptor->server_stats ? &lock_wait : NULL;
+
+    queue_status status = push_connection(acceptor, item, lock_wait_out);
     if (status == QUEUE_OK) {
+        stats_record_lock_wait(acceptor->server_stats, lock_wait_out);
         return;
     }
     if (status == QUEUE_FULL) {
+        stats_record_rejection(acceptor->server_stats);
         reject_connection(fd, acceptor->send_timeout_ms);
         return;
     }
@@ -86,6 +96,7 @@ int main(int argc, char **argv) {
     int              exit_code     = 1;
     int              listen_fd     = -1;
     service_time    *service_times = NULL;
+    stats           *server_stats  = NULL;
     queue           *q             = NULL;
     pool            *p             = NULL;
     acceptor_context acceptor      = {0};
@@ -95,14 +106,21 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    if (server_config.stats_enabled) {
+        server_stats = initialize_stats();
+        if (!server_stats) {
+            goto cleanup;
+        }
+    }
+
     q = initialize_queue(server_config.policy, server_config.queue_capacity);
     if (!q) {
         goto cleanup;
     }
 
     /* workers first, so they're ready */
-    p = pool_start(server_config.num_threads, q, service_times, server_config.rcv_timeout_ms,
-                   server_config.snd_timeout_ms);
+    p = pool_start(server_config.num_threads, q, service_times, server_stats,
+                   server_config.rcv_timeout_ms, server_config.snd_timeout_ms);
     if (!p) {
         goto cleanup;
     }
@@ -115,6 +133,7 @@ int main(int argc, char **argv) {
     acceptor = (acceptor_context){
         .q               = q,
         .service_times   = service_times,
+        .server_stats    = server_stats,
         .full            = server_config.full,
         .w               = server_config.w,
         .send_timeout_ms = server_config.snd_timeout_ms,
@@ -125,8 +144,9 @@ cleanup:
     if (listen_fd >= 0) {
         close(listen_fd);
     }
-    pool_stop(p); /* calls shutdown_queue, joins workers */
+    pool_stop(p);  /* calls shutdown_queue, joins workers */
     free_queue(q); /* NULL q guarded in free_queue */
     service_time_destroy(service_times);
+    free_stats(server_stats); /* after pool_stop: no worker can still record */
     return exit_code;
 }
