@@ -38,7 +38,7 @@ static void test_routes_are_independent(void) {
 
     TEST_ASSERT_DOUBLE_WITHIN(1e-9, 10.0, service_time_get(s, ROUTE_FAST));
     TEST_ASSERT_DOUBLE_WITHIN(1e-9, 150.0, service_time_get(s, ROUTE_SLOW));
-    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0.0, service_time_get(s, ROUTE_MEDIUM));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0.0, service_time_get(s, ROUTE_API));
 }
 
 static void test_each_route_seeds_separately(void) {
