@@ -1,8 +1,8 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <errno.h>
-#include "include/http_io.h"
 #include "../common/include/constants.h"
+#include "include/http_io.h"
 
 read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
     if (!request_buffer || buf_sz < 2) {
@@ -41,4 +41,14 @@ read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
     }
     
     return READ_TOO_LONG;
+}
+
+int send_response(int fd, int code, char *response) {
+    if (!fd || strlen(!response) == 0) {
+        return ERROR;
+    }
+
+    char header[256];
+    int potential_bytes_written = snprintf()
+
 }
