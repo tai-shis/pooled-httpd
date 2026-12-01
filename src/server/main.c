@@ -1,65 +1,134 @@
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
-#include <string.h>
-#include "listener.h"
+#include "config.h"
 #include "constants.h"
+#include "errprint.h"
+#include "full_policy.h"
+#include "listener.h"
+#include "net_io.h"
 #include "pool.h"
 #include "queue.h"
 #include "routes.h"
 #include "service_time.h"
 
+#define LISTEN_BACKLOG 128
+
 static volatile sig_atomic_t g_stop = 0;
 
-static void on_signal(int sig) {
-    (void)sig;
+typedef struct {
+    queue        *q;
+    service_time *service_times;
+    full_policy   full;
+    double        w;
+    int           send_timeout_ms;
+} acceptor_context;
+
+static void on_signal(int signal_number) {
+    (void)signal_number;
     g_stop = 1;
 }
 
-/* Runs in the acceptor thread for every accepted connection. */
-static void enqueue_conn(int fd, void *ctx) {
-    queue *q = ctx;
-    queue_item item = {
-        .fd       = fd,
-        .route    = ROUTE_FAST,   /* placeholder until the request is parsed */
-        .priority = 0,
-    };
-
-    if (queue_try_push(q, item) != QUEUE_OK) {
-        close(fd);                /* full or shutting down: drop it */
-    }
+/* w * tau[route] in nanoseconds. Only the priority queue reads it. */
+static int64_t get_cost_ns(const acceptor_context *acceptor, route_id route) {
+    double tau_seconds = service_time_get(acceptor->service_times, route);
+    return (int64_t)(acceptor->w * tau_seconds * NS_PER_S);
 }
 
-int main(void) {
-    struct sigaction sa = {.sa_handler = on_signal}; /* no SA_RESTART on purpose */
-    sigemptyset(&sa.sa_mask);
-    sigaction(SIGINT, &sa, NULL);
-    sigaction(SIGTERM, &sa, NULL);
+static queue_status push_connection(const acceptor_context *acceptor, queue_item item) {
+    if (acceptor->full == FULL_REJECT) {
+        return queue_try_push(acceptor->q, item);
+    }
+    return queue_push(acceptor->q, item);
+}
 
-    int rc = 1;
-    int lfd = -1;
-    service_time *svc = NULL;
-    queue *q = NULL;
-    pool *p = NULL;
+static void reject_connection(int fd, int send_timeout_ms) {
+    set_send_timeout(fd, send_timeout_ms);
+    send_response(fd, 503, "Service Unavailable", "service unavailable\n");
+    close(fd);
+}
 
-    svc = service_time_create(0.5);
-    if (!svc) goto cleanup;
+/* Runs in the acceptor thread for every accepted connection. */
+static void enqueue_connection(int fd, void *ctx) {
+    const acceptor_context *acceptor = ctx;
+    route_id                route    = ROUTE_FAST; /* placeholder until the request is parsed */
+    queue_item              item     = {
+                         .fd      = fd,
+                         .route   = route,
+                         .cost_ns = get_cost_ns(acceptor, route),
+    };
 
-    q = initialize_queue(QUEUE_FIFO, 1024);
-    if (!q) goto cleanup;
+    queue_status status = push_connection(acceptor, item);
+    if (status == QUEUE_OK) {
+        return;
+    }
+    if (status == QUEUE_FULL) {
+        reject_connection(fd, acceptor->send_timeout_ms);
+        return;
+    }
+    close(fd); /* shutting down */
+}
 
-    p = pool_start(4, q, svc, 5000);   /* workers first, so they're ready */
-    if (!p) goto cleanup;
+int main(int argc, char **argv) {
+    struct sigaction signal_action = {.sa_handler = on_signal}; /* no SA_RESTART on purpose */
+    sigemptyset(&signal_action.sa_mask);
+    sigaction(SIGINT, &signal_action, NULL);
+    sigaction(SIGTERM, &signal_action, NULL);
 
-    lfd = listener_open(8080, 128);
-    if (lfd < 0) goto cleanup;
+    config server_config;
+    int    config_status = config_parse(&server_config, argc, argv);
+    if (config_status != SUCCESS) {
+        printerr(config_status);
+        return 1;
+    }
 
-    rc = accept_loop(lfd, &g_stop, enqueue_conn, q) == 0 ? 0 : 1;
+    int              exit_code     = 1;
+    int              listen_fd     = -1;
+    service_time    *service_times = NULL;
+    queue           *q             = NULL;
+    pool            *p             = NULL;
+    acceptor_context acceptor      = {0};
+
+    service_times = service_time_create(server_config.alpha);
+    if (!service_times) {
+        goto cleanup;
+    }
+
+    q = initialize_queue(server_config.policy, server_config.queue_capacity);
+    if (!q) {
+        goto cleanup;
+    }
+
+    /* workers first, so they're ready */
+    p = pool_start(server_config.num_threads, q, service_times, server_config.rcv_timeout_ms,
+                   server_config.snd_timeout_ms);
+    if (!p) {
+        goto cleanup;
+    }
+
+    listen_fd = listener_open(server_config.port, LISTEN_BACKLOG);
+    if (listen_fd < 0) {
+        goto cleanup;
+    }
+
+    acceptor = (acceptor_context){
+        .q               = q,
+        .service_times   = service_times,
+        .full            = server_config.full,
+        .w               = server_config.w,
+        .send_timeout_ms = server_config.snd_timeout_ms,
+    };
+    exit_code = accept_loop(listen_fd, &g_stop, enqueue_connection, &acceptor) == 0 ? 0 : 1;
 
 cleanup:
-    if (lfd >= 0) close(lfd);
-    pool_stop(p);                    /* calls shutdown_queue, joins workers */
-    if (q) free_queue(q);            /* guarded: I don't know if free_queue accepts NULL */
-    service_time_destroy(svc);
-    return rc;
+    if (listen_fd >= 0) {
+        close(listen_fd);
+    }
+    pool_stop(p); /* calls shutdown_queue, joins workers */
+    if (q) {
+        free_queue(q); /* guarded: I don't know if free_queue accepts NULL */
+    }
+    service_time_destroy(service_times);
+    return exit_code;
 }
