@@ -20,6 +20,12 @@ typedef enum {
     QUEUE_SHUTDOWN = -2  /* (try)push is rejected / pop: shut down and drained */
 } queue_status;
 
+/* records info about the mutex acquisition */
+typedef struct {
+    bool    contended; // the mutex was busy on the first try, so the caller had to block
+    int64_t wait_ns;   // CLOCK_MONOTONIC time spent blocked; 0 when uncontended
+} queue_lock_wait;
+
 struct queue {
     queue_policy policy;   // readonly after init
     queue_item  *items;    // protected by mutex
@@ -57,29 +63,34 @@ void free_queue(queue *q);
  *
  * @param q The queue to push onto
  * @param item The item to push onto the queue
+ * @param lock_wait Where to report the queue mutex wait on QUEUE_OK, or NULL to skip timing
  *
  * @return QUEUE_OK on success, QUEUE_SHUTDOWN if the queue is shut down
  */
-queue_status queue_push(queue *q, queue_item item); /* blocks */
+queue_status queue_push(queue *q, queue_item item, queue_lock_wait *lock_wait); /* blocks */
 
 /**
  * @brief Tries to push an item onto the queue, returning immediately if the queue is full
  * @param q The queue to push onto
  * @param item The item to push onto the queue
+ * @param lock_wait Where to report the queue mutex wait on QUEUE_OK, or NULL to skip timing
  *
  * @return QUEUE_OK on success, QUEUE_FULL if the queue is full, QUEUE_SHUTDOWN if the queue is shut
  * down
  */
-queue_status queue_try_push(queue *q, queue_item item); /* non-blocking */
+queue_status queue_try_push(queue *q, queue_item item,
+                            queue_lock_wait *lock_wait); /* non-blocking */
 
 /**
  * @brief Pops an item from the queue, blocking if the queue is empty
  * @param q The queue to pop from
  * @param out The location to store the popped item
+ * @param lock_wait Where to report the queue mutex wait on QUEUE_OK, or NULL to skip timing
  *
  * @return QUEUE_OK on success, QUEUE_SHUTDOWN if the queue is shut down and empty
  */
-queue_status queue_pop(queue *q, queue_item *out); /* blocks until item or shutdown */
+queue_status queue_pop(queue *q, queue_item *out,
+                       queue_lock_wait *lock_wait); /* blocks until item or shutdown */
 
 /**
  * @brief Shuts down the queue, waking all blocked pushers and poppers
