@@ -126,9 +126,7 @@ cleanup:
         close(listen_fd);
     }
     pool_stop(p); /* calls shutdown_queue, joins workers */
-    if (q) {
-        free_queue(q); /* guarded: I don't know if free_queue accepts NULL */
-    }
+    free_queue(q); /* NULL q guarded in free_queue */
     service_time_destroy(service_times);
     return exit_code;
 }
