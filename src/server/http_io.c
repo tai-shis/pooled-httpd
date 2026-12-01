@@ -1,6 +1,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <errno.h>
+#include <string.h>
 
 #include "../common/include/constants.h"
 #include "include/http_io.h"
@@ -15,15 +16,16 @@ read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
      * https://stackoverflow.com/questions/77445815/efficient-ways-to-parse-an-http-request-in-c
      */
     size_t len = 0;
+    errno = 0;
     while (len < buf_sz - 1) {
         ssize_t bytes_rcvd = recv(fd, request_buffer + len, buf_sz - len - 1, 0);
-        
+
         if (bytes_rcvd < 0) {
             if (errno == EINTR) {
                 continue; // try again
             }
 
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            if (errno == EAGAIN) {
                 return READ_TIMEOUT; // unavailable or would block, so it timed out
             }
 
@@ -110,7 +112,7 @@ int send_response(int fd, int code, char *response) {
     // Note: are we only returning plain text or are we also returning HTML?
     int head_len = snprintf(header,
                             sizeof(header),
-                            "HTTP/1.0 %d %s\r\n"
+                            "HTTP/1.0 %s\r\n"
                             "Content-Type: text/plain\r\n"
                             "Content-Length: %zu\r\n"
                             "Connection: close\r\n\r\n",

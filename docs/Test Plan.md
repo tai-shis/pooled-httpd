@@ -73,5 +73,13 @@ One row per test. Each ticket's author adds rows as their tests land.
 | `test_garbage_400` | All empty requests, junk strings, and malformed return `REQ_BAD_REQ`| `"garbage\r\n\r\n"`, `"GET /fast\r\n\r\n"`, `"GET /fast HTTP/1.1 junk\r\n\r\n"`, `"GET /fast FTP/1.1\r\n\r\n"`, `"GET /fast HTTP/1.1"`, `""` | `request_parse()` returns `REQ_BAD_REQ` for each request string | PASS |  
 | `test_null_inputs` | Null inputs return `REQ_BAD_REQ` | `request` is null; `id` is null | `REQ_BAD_REQ` from `request_parse()` | PASS |
 | `test_overlong_line_400` | First line of request exceeding limits is rejected | 400 'a' characters for the path | `REQ_BAD_REQ` | PASS |  
+| `test_complete_request_returns_ok` | A full request that arrives in a single write is read and accepted. | `GET /fast HTTP/1.1\r\nHost: x\r\n\r\n` sent in one write | `READ_OK` - buffer holds the full request text | PASS |
+| `test_request_split_across_reads_returns_ok` | A request that arrives in two pieces is reassembled by the read loop. | `GET /fa`, then `st HTTP/1.1\r\n\r\n` after a 100 ms pause (2000 ms timeout) | `READ_OK` - buffer holds the joined request | FAIL - currently debugging |
+| `test_silent_client_times_out` | A client that connects and never sends anything triggers the receive timeout. | No data sent; 50 ms receive timeout | `READ_TIMEOUT` | PASS |
+| `test_partial_request_then_silence_times_out` | An incomplete request followed by silence times out instead of being treated as complete. | `GET /fast HTTP/1.1\r\n` (no blank line), then nothing; 50 ms timeout | `READ_TIMEOUT` | PASS |
+| `test_client_closes_before_sending_returns_closed` | A client that disconnects without sending anything is reported as closed. | Client closes its end immediately, no data | `READ_CLOSED` | PASS |
+| `test_client_closes_mid_request_returns_closed` | A client that disconnects partway through a request is reported as closed. | `GET /fast HTT`, then client closes | `READ_CLOSED` | PASS |
+| `test_buffer_fills_without_blank_line_returns_too_long` | A request that fills the buffer without ever ending is rejected, and the buffer stays a valid string. | 100 `a` characters (no `\r\n\r\n`), buffer size 32 | `READ_TOO_LONG` - buffer is NUL-terminated at 31 characters | PASS |
+| `test_invalid_arguments_return_error` | Bad arguments are rejected before any read is attempted. | `fd -1`, NULL buffer, buffer size `0`, buffer size `1` | `READ_ERROR` for each  PASS |
 
 `log_request()` also returns `ERROR` when `snprintf` truncates the line. That case has no test: even `DBL_MAX` printed with `%.3f` fits well inside `MAX_LOG_BUFFER`, so it cannot be reached through the public function. The check stays as a safety net.
