@@ -84,6 +84,7 @@ static void assert_defaults(const config *cfg) {
     TEST_ASSERT_NOT_NULL(cfg->log_path);
     TEST_ASSERT_EQUAL_STRING("server.log", cfg->log_path);
     TEST_ASSERT_EQUAL_INT(0, cfg->quiet);
+    TEST_ASSERT_EQUAL_INT(1, cfg->stats_enabled);
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,6 +198,12 @@ void test_quiet_flag(void) {
     config cfg;
     EXPECT_OK(&cfg, "--quiet");
     TEST_ASSERT_EQUAL_INT(1, cfg.quiet);
+}
+
+void test_no_stats_flag(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--no-stats");
+    TEST_ASSERT_EQUAL_INT(0, cfg.stats_enabled);
 }
 
 void test_equals_syntax(void) {
@@ -471,6 +478,7 @@ int main(void) {
     RUN_TEST(test_send_timeout_flag);
     RUN_TEST(test_logpath_flag);
     RUN_TEST(test_quiet_flag);
+    RUN_TEST(test_no_stats_flag);
     RUN_TEST(test_equals_syntax);
     RUN_TEST(test_all_flags_together);
     RUN_TEST(test_flag_order_does_not_matter);

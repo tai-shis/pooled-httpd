@@ -127,6 +127,9 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
         case 'q':
             cfg->quiet = 1;
             break;
+        case 'N':
+            cfg->stats_enabled = 0;
+            break;
         default:
             // Junk input, invalid flags
             return MALFORMED_ARGS;
@@ -169,6 +172,9 @@ static void set_config_defaults(config *cfg) {
     // logging defaults
     cfg->log_path = "server.log";
     cfg->quiet    = 0; // Maybe this should be FALSE constant?
+
+    // instrumentation defaults
+    cfg->stats_enabled = 1;
 }
 
 int config_parse(config *cfg, int argc, char **argv) {
@@ -181,7 +187,8 @@ int config_parse(config *cfg, int argc, char **argv) {
         {"alpha", required_argument, 0, 'a'},    {"w", required_argument, 0, 'w'},
         {"seed", required_argument, 0, 's'},     {"receive", required_argument, 0, 'R'},
         {"send", required_argument, 0, 'S'},     {"logpath", required_argument, 0, 'L'},
-        {"quiet", no_argument, 0, 'q'},          {0, 0, 0, 0}};
+        {"quiet", no_argument, 0, 'q'},          {"no-stats", no_argument, 0, 'N'},
+        {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
     return status;
@@ -203,4 +210,5 @@ void print_config(const config *cfg, FILE *out) {
     fprintf(out, "\tsnd_timeout_ms = %d\n", cfg->snd_timeout_ms);
     fprintf(out, "\tlog_path       = %s\n", cfg->log_path ? cfg->log_path : "no log path");
     fprintf(out, "\tquiet          = %d\n", cfg->quiet);
+    fprintf(out, "\tstats          = %s\n", cfg->stats_enabled ? "on" : "off");
 }

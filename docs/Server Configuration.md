@@ -25,6 +25,7 @@ Every flag is optional. Anything you leave out keeps its default, and the full a
 | `--send` | integer (ms) | 1 to 60000 | `5000` | `SND_WAIT_OOB` (-11) |
 | `--logpath` | string | any path up to 4095 characters | `server.log` | `LOGPATH_TOO_LONG` (-12) |
 | `--quiet` | none | (a plain on/off switch) | off | n/a |
+| `--no-stats` | none | (a plain on/off switch) | stats on | n/a |
 
 All bounds are inclusive: `--port 1024` and `--port 65535` are both accepted, and `--port 1023` and `--port 65536` are not.
 
