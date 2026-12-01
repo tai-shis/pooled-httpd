@@ -180,15 +180,21 @@ static void set_config_defaults(config *cfg) {
 int config_parse(config *cfg, int argc, char **argv) {
     set_config_defaults(cfg);
 
-    static const struct option options[] = {
-        {"model", required_argument, 0, 'm'},    {"policy", required_argument, 0, 'p'},
-        {"full", required_argument, 0, 'f'},     {"threads", required_argument, 0, 't'},
-        {"capacity", required_argument, 0, 'c'}, {"port", required_argument, 0, 'P'},
-        {"alpha", required_argument, 0, 'a'},    {"w", required_argument, 0, 'w'},
-        {"seed", required_argument, 0, 's'},     {"receive", required_argument, 0, 'R'},
-        {"send", required_argument, 0, 'S'},     {"logpath", required_argument, 0, 'L'},
-        {"quiet", no_argument, 0, 'q'},          {"no-stats", no_argument, 0, 'N'},
-        {0, 0, 0, 0}};
+    static const struct option options[] = {{"model", required_argument, 0, 'm'},
+                                            {"policy", required_argument, 0, 'p'},
+                                            {"full", required_argument, 0, 'f'},
+                                            {"threads", required_argument, 0, 't'},
+                                            {"capacity", required_argument, 0, 'c'},
+                                            {"port", required_argument, 0, 'P'},
+                                            {"alpha", required_argument, 0, 'a'},
+                                            {"w", required_argument, 0, 'w'},
+                                            {"seed", required_argument, 0, 's'},
+                                            {"receive", required_argument, 0, 'R'},
+                                            {"send", required_argument, 0, 'S'},
+                                            {"logpath", required_argument, 0, 'L'},
+                                            {"quiet", no_argument, 0, 'q'},
+                                            {"no-stats", no_argument, 0, 'N'},
+                                            {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
     return status;
