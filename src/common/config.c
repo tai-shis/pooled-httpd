@@ -61,6 +61,15 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
                 return INVALID_QUEUE_TYPE;
             }
             break;
+        case 'f':
+            if (strcmp(optarg, "block") == 0) {
+                cfg->full = FULL_BLOCK;
+            } else if (strcmp(optarg, "reject") == 0) {
+                cfg->full = FULL_REJECT;
+            } else {
+                return INVALID_FULL_POLICY;
+            }
+            break;
         case 't':
             if (parse_long(optarg, MIN_THREADS, MAX_THREADS, &l_val) == ERROR) {
                 return THREAD_NUM_OOB;
@@ -146,6 +155,7 @@ static void set_config_defaults(config *cfg) {
     cfg->queue_capacity = 64;
     cfg->policy         = QUEUE_FIFO;
     cfg->model          = MODEL_POOL;
+    cfg->full           = FULL_BLOCK;
 
     // non-FIFO policy defaults
     cfg->alpha = 0.5;
@@ -164,19 +174,14 @@ static void set_config_defaults(config *cfg) {
 int config_parse(config *cfg, int argc, char **argv) {
     set_config_defaults(cfg);
 
-    static const struct option options[] = {{"model", required_argument, 0, 'm'},
-                                            {"policy", required_argument, 0, 'p'},
-                                            {"threads", required_argument, 0, 't'},
-                                            {"capacity", required_argument, 0, 'c'},
-                                            {"port", required_argument, 0, 'P'},
-                                            {"alpha", required_argument, 0, 'a'},
-                                            {"w", required_argument, 0, 'w'},
-                                            {"seed", required_argument, 0, 's'},
-                                            {"receive", required_argument, 0, 'R'},
-                                            {"send", required_argument, 0, 'S'},
-                                            {"logpath", required_argument, 0, 'L'},
-                                            {"quiet", no_argument, 0, 'q'},
-                                            {0, 0, 0, 0}};
+    static const struct option options[] = {
+        {"model", required_argument, 0, 'm'},    {"policy", required_argument, 0, 'p'},
+        {"full", required_argument, 0, 'f'},     {"threads", required_argument, 0, 't'},
+        {"capacity", required_argument, 0, 'c'}, {"port", required_argument, 0, 'P'},
+        {"alpha", required_argument, 0, 'a'},    {"w", required_argument, 0, 'w'},
+        {"seed", required_argument, 0, 's'},     {"receive", required_argument, 0, 'R'},
+        {"send", required_argument, 0, 'S'},     {"logpath", required_argument, 0, 'L'},
+        {"quiet", no_argument, 0, 'q'},          {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
     return status;
@@ -188,6 +193,7 @@ void print_config(const config *cfg, FILE *out) {
     fprintf(out, "\tthreads        = %d\n", cfg->num_threads);
     fprintf(out, "\tqueue capacity = %u\n", (unsigned int)cfg->queue_capacity);
     fprintf(out, "\tpolicy         = %s\n", cfg->policy == QUEUE_FIFO ? "FIFO" : "priority");
+    fprintf(out, "\tfull           = %s\n", cfg->full == FULL_BLOCK ? "block" : "reject");
     fprintf(out, "\tmodel          = %s\n",
             cfg->model == MODEL_POOL ? "pool" : "thread-per-request");
     fprintf(out, "\talpha          = %.2f\n", cfg->alpha);
