@@ -13,9 +13,8 @@
       #   make debug && valgrind --leak-check=full --track-fds=yes ./server --quiet
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
+          # mkShell already provides gcc and make
           packages = [
-            pkgs.gcc
-            pkgs.gnumake
             pkgs.valgrind
             pkgs.clang-tools # clang-format for ./format.sh
             pkgs.curl        # manual requests against ./server
