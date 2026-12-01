@@ -1,8 +1,18 @@
 #include "pool.h"
 #include "net_io.h"
-#include "request.h"
+#include "request_log.h"
 #include "routes.h"
 #include "constants.h"
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/socket.h>
 
 struct pool {
     pthread_t     *threads;
@@ -29,9 +39,21 @@ static void sleep_ms(long ms){
     }
 }
 
-static void drain_request(int fd){
-    char junk[1024];
-    while (recv(fd, junk, sizeof(junk), MSG_DONTWAIT) > 0);
+/* Read until the end of the request headers (a blank line), so the request
+ * is fully consumed before we reply and close. Gives up on client close,
+ * error, or receive timeout. */
+static void read_request(int fd) {
+    char buf[2048];
+    size_t len = 0;
+
+    while (len < sizeof buf - 1) {
+        ssize_t n = recv(fd, buf + len, sizeof buf - 1 - len, 0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return;
+        len += (size_t)n;
+        buf[len] = '\0';
+        if (strstr(buf, "\r\n\r\n")) return;
+    }
 }
 
 
@@ -50,31 +72,36 @@ static void send_response(int fd, int status, const char *body, const char *reas
     send_all(fd, body, blen);
 }
 
-//Handle one request. Always closes item.fd. 
+/* Handle one request. Always closes item.fd. */
 static void serve(pool *p, queue_item item, unsigned *seed) {
     set_send_timeout(item.fd, p->send_timeout_ms);
+    set_recv_timeout(item.fd, p->send_timeout_ms);
 
-    double start = now_seconds();
+    double start = curr_seconds();
     const route_info *info = route_get(item.route);
 
     if (info) {
-        long work = (long)info->mean_ms;
-        if (info->jitter_ms > 0)
-            work += (long)(rand_r(seed) % (2 * info->jitter_ms + 1))
-                    - (long)info->jitter_ms;
+        long mean   = (long)info->mean_ms;
+        long jitter = mean * (long)info->jitter_pct / 100;
+        long work   = mean;
+
+        if (jitter > 0)
+            work += (long)(rand_r(seed) % (2 * (unsigned long)jitter + 1))
+                    - jitter;
+
         sleep_ms(work);
 
-        drain_request(item.fd);
+        read_request(item.fd);
         send_response(item.fd, 200, "OK", "ok\n");
     } else {
-        drain_request(item.fd);
+        read_request(item.fd);
         send_response(item.fd, 404, "Not Found", "not found\n");
     }
 
     close(item.fd);                  /* always, even if the send failed */
 
     if (info)
-        service_time_update(p->svc, item.route, now_seconds() - start);
+        service_time_update(p->svc, item.route, curr_seconds() - start);
 }
 
 static void *worker_main(void *arg) {
@@ -87,4 +114,43 @@ static void *worker_main(void *arg) {
             return NULL;             /* shut down and drained */
         serve(p, item, &seed);
     }
+}
+
+
+pool *pool_start(int num_workers, queue *q, service_time *svc, int send_timeout_ms) {
+    if (num_workers < 1 || !q || !svc) return NULL;
+
+    signal(SIGPIPE, SIG_IGN);
+
+    pool *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+
+    p->threads = calloc((size_t)num_workers, sizeof *p->threads);
+    if (!p->threads) {
+        free(p);
+        return NULL;
+    }
+    p->q = q;
+    p->svc = svc;
+    p->send_timeout_ms = send_timeout_ms;
+
+    for (int i = 0; i < num_workers; i++) {
+        if (pthread_create(&p->threads[i], NULL, worker_main, p) != 0) {
+            pool_stop(p);            /* stops the ones already running */
+            return NULL;
+        }
+        p->count++;
+    }
+    return p;
+}
+
+void pool_stop(pool *p) {
+    if (!p) return;
+
+    shutdown_queue(p->q);            /* wake every worker blocked in pop */
+    for (int i = 0; i < p->count; i++)
+        pthread_join(p->threads[i], NULL);
+
+    free(p->threads);
+    free(p);
 }

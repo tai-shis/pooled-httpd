@@ -14,4 +14,9 @@ int send_all(int fd, const void *buf, size_t len);
  * Returns 0 on success, -1 on failure. */
 int set_send_timeout(int fd, int ms);
 
+/* Apply SO_RCVTIMEO so recv() fails after `ms` milliseconds instead of
+ * blocking forever on a client that has stopped sending.
+ * Returns 0 on success, -1 on failure. */
+int set_recv_timeout(int fd, int ms);
+
 #endif

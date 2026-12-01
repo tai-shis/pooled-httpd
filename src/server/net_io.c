@@ -4,12 +4,19 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 
-//times out the request if the client is not reading fast enough, so that the server doesn't block forever
-int set_send_timeout(int fd, int ms){
+static int set_timeout(int fd, int option, int ms) {
     struct timeval tv;
-    tv.tv_sec = ms / 1000;
+    tv.tv_sec  = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
-    return setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv) == 0 ? 0 : -1;
+    return setsockopt(fd, SOL_SOCKET, option, &tv, sizeof tv) == 0 ? 0 : -1;
+}
+
+int set_send_timeout(int fd, int ms) {
+    return set_timeout(fd, SO_SNDTIMEO, ms);
+}
+
+int set_recv_timeout(int fd, int ms) {
+    return set_timeout(fd, SO_RCVTIMEO, ms);
 }
 
 //making sure the client gets all the data from the server

@@ -19,7 +19,7 @@ typedef struct pool pool;   /* opaque: thread ids and shared context live in poo
 pool *pool_start(int num_workers, queue *q, service_time *svc,
                  int send_timeout_ms);
 
-/* Calls queue_shutdown(q), joins every worker, then frees the pool.
+/* Calls  shutdown_queue(q), joins every worker, then frees the pool.
  * Items still in the queue are served before workers exit.
  * Safe to call with NULL. */
 void pool_stop(pool *p);
