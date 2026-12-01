@@ -106,7 +106,38 @@ static void populate_priority_fields(queue_item *item) {
     item->priority = timespec_to_ns(&item->enqueue_time) + item->cost_ns;
 }
 
-queue_status queue_push(queue *q, queue_item item) {
+static void timed_lock(queue *q, queue_lock_wait *lock_wait) {
+    // We don't need to time the lock if the caller doesn't care about it
+    if (lock_wait == NULL) {
+        wait_semaphore(&q->mutex);
+        return;
+    }
+
+    // "ping" the mutex to see if its contested
+    int result;
+    do {
+        result = sem_trywait(&q->mutex);
+    } while (result == ERROR && errno == EINTR);
+
+    // not contested
+    if (result != ERROR) {
+        lock_wait->contended = false;
+        lock_wait->wait_ns   = 0;
+        return;
+    }
+
+    // otherwise we record the time spent waiting for the mutex
+    struct timespec start;
+    struct timespec acquired;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    wait_semaphore(&q->mutex);
+    clock_gettime(CLOCK_MONOTONIC, &acquired);
+
+    lock_wait->contended = true;
+    lock_wait->wait_ns   = get_elapsed_ns(&start, &acquired);
+}
+
+queue_status queue_push(queue *q, queue_item item, queue_lock_wait *lock_wait) {
     if (q == NULL) {
         return QUEUE_SHUTDOWN;
     }
@@ -115,7 +146,7 @@ queue_status queue_push(queue *q, queue_item item) {
 
     populate_priority_fields(&item);
 
-    wait_semaphore(&q->mutex);
+    timed_lock(q, lock_wait);
     if (q->shutdown) {
         post_semaphore(&q->mutex);
         post_semaphore(&q->empty_slots);
@@ -130,7 +161,7 @@ queue_status queue_push(queue *q, queue_item item) {
     return QUEUE_OK;
 }
 
-queue_status queue_try_push(queue *q, queue_item item) {
+queue_status queue_try_push(queue *q, queue_item item, queue_lock_wait *lock_wait) {
     if (q == NULL) {
         return QUEUE_SHUTDOWN;
     }
@@ -145,7 +176,7 @@ queue_status queue_try_push(queue *q, queue_item item) {
 
     populate_priority_fields(&item);
 
-    wait_semaphore(&q->mutex);
+    timed_lock(q, lock_wait);
     if (q->shutdown) {
         post_semaphore(&q->mutex);
         post_semaphore(&q->empty_slots);
@@ -173,13 +204,13 @@ static void remove_item(queue *q, queue_item *out) {
     }
 }
 
-queue_status queue_pop(queue *q, queue_item *out) {
+queue_status queue_pop(queue *q, queue_item *out, queue_lock_wait *lock_wait) {
     if (q == NULL) {
         return QUEUE_SHUTDOWN;
     }
 
     wait_semaphore(&q->full_slots);
-    wait_semaphore(&q->mutex);
+    timed_lock(q, lock_wait);
 
     if (q->count > 0) {
         remove_item(q, out);

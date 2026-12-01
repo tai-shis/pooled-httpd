@@ -37,6 +37,9 @@ typedef struct {
     const char *log_path; // NULL for no logfile
     int         quiet;    // 1 for no per-request printout on stderr (0 default)
 
+    // instrumentation
+    int stats_enabled; // 1 to record request stats (default), 0 with --no-stats
+
     // view info (TODO)
     // and others
 } config;

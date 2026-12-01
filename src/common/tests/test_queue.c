@@ -46,10 +46,11 @@ static queue       *q;
 static queue_policy test_policy = QUEUE_FIFO;
 
 typedef struct {
-    queue       *q;
-    queue_item   item;
-    queue_status status;
-    atomic_int   done;
+    queue          *q;
+    queue_item      item;
+    queue_status    status;
+    queue_lock_wait lock_wait;
+    atomic_int      done;
 } single_op_args;
 
 typedef struct {
@@ -91,7 +92,7 @@ static queue_item make_costed_item(int id, int64_t cost_ns) {
 }
 
 static void push_costed(int id, int64_t cost_ns) {
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_costed_item(id, cost_ns)));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_costed_item(id, cost_ns), NULL));
 }
 
 static int64_t timespec_to_ns(const struct timespec *time) {
@@ -117,14 +118,21 @@ static int consumer_count(void) {
 
 static void *push_one(void *arg) {
     single_op_args *args = arg;
-    args->status         = queue_push(args->q, args->item);
+    args->status         = queue_push(args->q, args->item, NULL);
     atomic_store(&args->done, 1);
     return NULL;
 }
 
 static void *pop_one(void *arg) {
     single_op_args *args = arg;
-    args->status         = queue_pop(args->q, &args->item);
+    args->status         = queue_pop(args->q, &args->item, NULL);
+    atomic_store(&args->done, 1);
+    return NULL;
+}
+
+static void *push_one_timed(void *arg) {
+    single_op_args *args = arg;
+    args->status         = queue_push(args->q, args->item, &args->lock_wait);
     atomic_store(&args->done, 1);
     return NULL;
 }
@@ -132,9 +140,9 @@ static void *pop_one(void *arg) {
 static void *produce(void *arg) {
     producer_args *args = arg;
     for (int id = 0; id < args->item_count; id++) {
-        queue_item item = make_item(id);
-        args->statuses[id] =
-            args->use_try_push ? queue_try_push(args->q, item) : queue_push(args->q, item);
+        queue_item item    = make_item(id);
+        args->statuses[id] = args->use_try_push ? queue_try_push(args->q, item, NULL)
+                                                : queue_push(args->q, item, NULL);
     }
     return NULL;
 }
@@ -142,7 +150,7 @@ static void *produce(void *arg) {
 static void *consume(void *arg) {
     consumer_args *args = arg;
     queue_item     item;
-    while (queue_pop(args->q, &item) == QUEUE_OK) {
+    while (queue_pop(args->q, &item, NULL) == QUEUE_OK) {
         args->ids[args->popped] = item.fd;
         args->popped++;
     }
@@ -151,13 +159,13 @@ static void *consume(void *arg) {
 
 static void assert_pop_equals(int expected_id) {
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL));
     TEST_ASSERT_EQUAL_INT(expected_id, item.fd);
 }
 
 static void fill_queue(int capacity) {
     for (int id = 0; id < capacity; id++) {
-        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(id)));
+        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(id), NULL));
     }
 }
 
@@ -244,12 +252,12 @@ void test_queue_push_wraparound(void) {
     int next_pop  = 0;
 
     while (next_push < WRAPAROUND_CAP) {
-        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(next_push++)));
+        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(next_push++), NULL));
     }
 
     while (next_push < WRAPAROUND_ITEMS) {
         assert_pop_equals(next_pop++);
-        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(next_push++)));
+        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(next_push++), NULL));
     }
 
     while (next_pop < WRAPAROUND_ITEMS) {
@@ -270,7 +278,7 @@ void test_queue_push_blocks_when_full(void) {
     bool blocked_while_full = atomic_load(&args.done) == 0;
 
     queue_item   item;
-    queue_status first_pop = queue_pop(q, &item);
+    queue_status first_pop = queue_pop(q, &item, NULL);
     pthread_join(pusher, NULL);
 
     TEST_ASSERT_TRUE(blocked_while_full);
@@ -292,7 +300,7 @@ void test_queue_pop_blocks_when_empty(void) {
     sleep_for_block_check();
     bool blocked_while_empty = atomic_load(&args.done) == 0;
 
-    queue_status push_status = queue_push(q, make_item(42));
+    queue_status push_status = queue_push(q, make_item(42), NULL);
     pthread_join(popper, NULL);
 
     TEST_ASSERT_TRUE(blocked_while_empty);
@@ -346,7 +354,7 @@ void test_queue_pop_drain(void) {
     assert_pop_equals(2);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
 }
 
 void test_shutdown_queue_wakes_pusher(void) {
@@ -373,7 +381,7 @@ void test_queue_pop_after_drained(void) {
 
     queue_item item;
     for (int i = 0; i < 3; i++) {
-        TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item));
+        TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
     }
 }
 
@@ -395,7 +403,7 @@ void test_shutdown_queue_rejected_pusher_keeps_items(void) {
     assert_pop_equals(1);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
 }
 
 void test_queue_try_push_full(void) {
@@ -403,14 +411,14 @@ void test_queue_try_push_full(void) {
     TEST_ASSERT_NOT_NULL(q);
     fill_queue(2);
 
-    TEST_ASSERT_EQUAL_INT(QUEUE_FULL, queue_try_push(q, make_item(99)));
+    TEST_ASSERT_EQUAL_INT(QUEUE_FULL, queue_try_push(q, make_item(99), NULL));
 
     shutdown_queue(q);
     assert_pop_equals(0);
     assert_pop_equals(1);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
 }
 
 void test_queue_push_after_shutdown(void) {
@@ -419,11 +427,11 @@ void test_queue_push_after_shutdown(void) {
 
     shutdown_queue(q);
 
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_push(q, make_item(1)));
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_try_push(q, make_item(2)));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_push(q, make_item(1), NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_try_push(q, make_item(2), NULL));
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
 }
 
 void test_queue_capacity_one(void) {
@@ -431,8 +439,8 @@ void test_queue_capacity_one(void) {
     TEST_ASSERT_NOT_NULL(q);
 
     for (int id = 0; id < CAPACITY_ONE_LOOP; id++) {
-        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(id)));
-        TEST_ASSERT_EQUAL_INT(QUEUE_FULL, queue_try_push(q, make_item(-1)));
+        TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(id), NULL));
+        TEST_ASSERT_EQUAL_INT(QUEUE_FULL, queue_try_push(q, make_item(-1), NULL));
         assert_pop_equals(id);
     }
 }
@@ -462,8 +470,9 @@ static void run_priority_pop_order(bool use_try_push) {
 
     int push_order[PRIORITY_ORDER_COUNT] = {3, 0, 4, 1, 2};
     for (int i = 0; i < PRIORITY_ORDER_COUNT; i++) {
-        queue_item   item   = make_costed_item(push_order[i], cost_steps(push_order[i]));
-        queue_status status = use_try_push ? queue_try_push(q, item) : queue_push(q, item);
+        queue_item   item = make_costed_item(push_order[i], cost_steps(push_order[i]));
+        queue_status status =
+            use_try_push ? queue_try_push(q, item, NULL) : queue_push(q, item, NULL);
         TEST_ASSERT_EQUAL_INT(QUEUE_OK, status);
     }
 
@@ -588,7 +597,7 @@ void test_priority_set_from_enqueue_time(void) {
     clock_gettime(CLOCK_MONOTONIC, &after);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL));
 
     int64_t before_ns  = timespec_to_ns(&before);
     int64_t after_ns   = timespec_to_ns(&after);
@@ -598,6 +607,65 @@ void test_priority_set_from_enqueue_time(void) {
     TEST_ASSERT_TRUE(enqueue_ns <= after_ns);
     TEST_ASSERT_TRUE(item.priority >= before_ns + cost_ns);
     TEST_ASSERT_TRUE(item.priority <= after_ns + cost_ns);
+}
+
+void test_queue_lock_wait_uncontended(void) {
+    q = initialize_queue(test_policy, 2);
+    TEST_ASSERT_NOT_NULL(q);
+
+    queue_lock_wait push_wait     = {.contended = true, .wait_ns = -1};
+    queue_lock_wait try_push_wait = {.contended = true, .wait_ns = -1};
+    queue_lock_wait pop_wait      = {.contended = true, .wait_ns = -1};
+    queue_item      item;
+
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(1), &push_wait));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_try_push(q, make_item(2), &try_push_wait));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, &pop_wait));
+
+    TEST_ASSERT_FALSE(push_wait.contended);
+    TEST_ASSERT_EQUAL_INT64(0, push_wait.wait_ns);
+    TEST_ASSERT_FALSE(try_push_wait.contended);
+    TEST_ASSERT_EQUAL_INT64(0, try_push_wait.wait_ns);
+    TEST_ASSERT_FALSE(pop_wait.contended);
+    TEST_ASSERT_EQUAL_INT64(0, pop_wait.wait_ns);
+}
+
+// Holds the queue mutex while a pusher arrives, so its acquisition must be contended
+// and its wait must cover most of the time the mutex was held.
+void test_queue_lock_wait_contended(void) {
+    q = initialize_queue(test_policy, 2);
+    TEST_ASSERT_NOT_NULL(q);
+
+    TEST_ASSERT_EQUAL_INT(0, sem_wait(&q->mutex));
+
+    pthread_t      pusher;
+    single_op_args args = {.q = q, .item = make_item(7)};
+    start_thread(&pusher, push_one_timed, &args);
+
+    sleep_for_block_check();
+    bool blocked_on_mutex = atomic_load(&args.done) == 0;
+
+    sem_post(&q->mutex);
+    pthread_join(pusher, NULL);
+
+    TEST_ASSERT_TRUE(blocked_on_mutex);
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, args.status);
+    TEST_ASSERT_TRUE(args.lock_wait.contended);
+    TEST_ASSERT_TRUE(args.lock_wait.wait_ns >= BLOCK_CHECK_NS / 2);
+}
+
+void test_queue_keeps_accept_time(void) {
+    q = initialize_queue(test_policy, 2);
+    TEST_ASSERT_NOT_NULL(q);
+
+    queue_item pushed = make_item(5);
+    clock_gettime(CLOCK_MONOTONIC, &pushed.accept_time);
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, pushed, NULL));
+
+    queue_item popped;
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &popped, NULL));
+    TEST_ASSERT_EQUAL_INT64(timespec_to_ns(&pushed.accept_time),
+                            timespec_to_ns(&popped.accept_time));
 }
 
 int main(void) {
@@ -625,5 +693,8 @@ int main(void) {
     RUN_TEST(test_fifo_ignores_cost);
     RUN_TEST(test_priority_try_push_order);
     RUN_TEST(test_priority_set_from_enqueue_time);
+    RUN_SHARED_TEST(test_queue_lock_wait_uncontended);
+    RUN_SHARED_TEST(test_queue_lock_wait_contended);
+    RUN_SHARED_TEST(test_queue_keeps_accept_time);
     return UNITY_END();
 }
