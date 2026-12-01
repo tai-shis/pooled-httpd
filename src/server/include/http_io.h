@@ -33,9 +33,10 @@ read_status read_request(int fd, char *request, size_t max_size);
  * 
  * @param code HTTP response code (e.g. 200, 404, 400, etc...)
  * 
- * @param response C string containing 
+ * @param response C string containing the response body, excluding the header,
+ * to write to fd. 
  * 
- * @return SUCCESS or ERROR
+ * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
  */
 int send_response(int fd, int code, char *response);
 

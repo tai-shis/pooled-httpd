@@ -1,11 +1,12 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <errno.h>
+
 #include "../common/include/constants.h"
 #include "include/http_io.h"
 
 read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
-    if (!request_buffer || buf_sz < 2) {
+    if (fd < 0 || !request_buffer || buf_sz < 2) {
         return READ_ERROR;
     }
 
@@ -43,12 +44,88 @@ read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
     return READ_TOO_LONG;
 }
 
+/**
+ * @brief Sends response to a socket using the fd provided.
+ * 
+ * @param fd file descriptor of the HTTP socket to read from
+ * 
+ * @param response C string containing the response to send
+ * 
+ * @param len length of the response 
+ * 
+ * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
+ */
+static int send_all(int fd, const char *response, size_t len) {
+
+    // send bytes until all of response is sent
+    while (len > 0) {
+        ssize_t bytes_sent = send(fd, response, len, MSG_NOSIGNAL);
+        if (bytes_sent == ERROR) {
+            if (errno == EINTR) {
+                continue; // got blocked
+            }
+            return ERROR;
+        }
+
+        response += bytes_sent;
+        len -= (int)bytes_sent;
+    }
+
+    return SUCCESS;
+}
+
+/**
+ * @brief Maps the status code to the accompanying string.
+ * 
+ * @param code integer code of the HTTP status (e.g. 200, 404, etc...)
+ * 
+ * @return C string corressponding to the status code
+ */
+static char * status_reason(int code) {
+    switch (code) {
+        case 200:
+            return "OK";
+        case 400:
+            return "Bad Request";
+        case 404:
+            return "Not Found";
+        case 405:
+            return "Method Not Allowed";
+        case 408: 
+            return "Request Timeout";
+        case 503:
+            return "Service Unavailable";
+        default:       
+            return "Unknown";
+    }
+}
+
 int send_response(int fd, int code, char *response) {
-    if (!fd || strlen(!response) == 0) {
+    if (strlen(response) == 0) {
         return ERROR;
     }
 
+    size_t resp_len = strlen(response);
     char header[256];
-    int potential_bytes_written = snprintf()
+    // Note: are we only returning plain text or are we also returning HTML?
+    int head_len = snprintf(header,
+                            sizeof(header),
+                            "HTTP/1.0 %d %s\r\n"
+                            "Content-Type: text/plain\r\n"
+                            "Content-Length: %zu\r\n"
+                            "Connection: close\r\n\r\n",
+                            status_reason(code), resp_len);
+    
+    if (head_len < 0 || (size_t)head_len >= sizeof header) {
+        return ERROR;
+    }
+    
+    // try sending the header before the response body
+    int send_status = send_all(fd, header, (size_t)head_len);
+    if (send_status == ERROR) {
+        return ERROR;
+    }
 
+    send_status = send_all(fd, response, resp_len);
+    return send_status;
 }
