@@ -14,6 +14,7 @@
 #include "routes.h"
 #include "service_time.h"
 #include "stats.h"
+#include "stats_thread.h"
 
 #define LISTEN_BACKLOG 128
 
@@ -81,6 +82,8 @@ static void enqueue_connection(int fd, void *ctx) {
 }
 
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IOLBF, 0); /* a pipe is fully buffered by default */
+
     struct sigaction signal_action = {.sa_handler = on_signal}; /* no SA_RESTART on purpose */
     sigemptyset(&signal_action.sa_mask);
     sigaction(SIGINT, &signal_action, NULL);
@@ -99,6 +102,7 @@ int main(int argc, char **argv) {
     stats           *server_stats  = NULL;
     queue           *q             = NULL;
     pool            *p             = NULL;
+    stats_thread    *snapshots     = NULL;
     acceptor_context acceptor      = {0};
 
     service_times = service_time_create(server_config.alpha);
@@ -125,6 +129,13 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    if (server_stats) {
+        snapshots = stats_thread_start(server_stats, p);
+        if (!snapshots) {
+            goto cleanup;
+        }
+    }
+
     listen_fd = listener_open(server_config.port, LISTEN_BACKLOG);
     if (listen_fd < 0) {
         goto cleanup;
@@ -144,8 +155,9 @@ cleanup:
     if (listen_fd >= 0) {
         close(listen_fd);
     }
-    pool_stop(p);  /* calls shutdown_queue, joins workers */
-    free_queue(q); /* NULL q guarded in free_queue */
+    stats_thread_stop(snapshots); /* before pool_stop: it reads worker states */
+    pool_stop(p);                 /* calls shutdown_queue, joins workers */
+    free_queue(q);                /* NULL q guarded in free_queue */
     service_time_destroy(service_times);
     free_stats(server_stats); /* after pool_stop: no worker can still record */
     return exit_code;

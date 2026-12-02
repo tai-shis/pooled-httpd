@@ -40,10 +40,10 @@ $(OBJDIR) $(OBJDIR)/tests:
 	mkdir -p $@
 
 # timeout exits 124 on a hang, so a deadlocked test fails the build
-test: $(TEST_BINS)
+test: $(TEST_BINS) $(TARGET)
 	@for t in $(TEST_BINS); do \
 		echo "== $$t"; \
-		timeout $(TEST_TIMEOUT) ./$$t || exit 1; \
+		timeout $(TEST_TIMEOUT) ./$$t $(TARGET) || exit 1; \
 	done
 
 clean:

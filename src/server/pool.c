@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,8 +17,14 @@
 #include <unistd.h>
 #include <sys/socket.h>
 
+typedef struct {
+    pthread_t    thread;
+    _Atomic char state;
+    struct pool *p;
+} worker;
+
 struct pool {
-    pthread_t    *threads;
+    worker       *workers;
     int           count;         /* threads actually started */
     queue        *q;             /* not owned */
     service_time *service_times; /* not owned */
@@ -93,7 +100,8 @@ static void read_request(int fd) {
 }
 
 /* Handle one request. Always closes item.fd. */
-static void serve(pool *p, queue_item item, unsigned *seed) {
+static void serve(worker *self, queue_item item, unsigned *seed) {
+    pool         *p         = self->p;
     bool          measuring = p->server_stats != NULL;
     request_times times     = {0};
     read_clocks(&times.dequeue, &times.dequeue_cpu, measuring);
@@ -103,6 +111,7 @@ static void serve(pool *p, queue_item item, unsigned *seed) {
 
     const route_info *info = route_get(item.route);
 
+    self->state = WORKER_BLOCKED;
     if (info) {
         long mean   = (long)info->mean_ms;
         long jitter = mean * (long)info->jitter_pct / 100;
@@ -120,6 +129,7 @@ static void serve(pool *p, queue_item item, unsigned *seed) {
         read_request(item.fd);
         send_response(item.fd, 404, "Not Found", "not found\n");
     }
+    self->state = WORKER_RUNNING;
 
     close(item.fd); /* always, even if the send failed */
 
@@ -133,18 +143,21 @@ static void serve(pool *p, queue_item item, unsigned *seed) {
 }
 
 static void *worker_main(void *arg) {
-    pool            *p    = arg;
+    worker          *self = arg;
+    pool            *p    = self->p;
     unsigned         seed = (unsigned)time(NULL) ^ (unsigned)(uintptr_t)&seed;
     queue_item       item;
     queue_lock_wait  lock_wait;
     queue_lock_wait *lock_wait_out = p->server_stats ? &lock_wait : NULL;
 
     for (;;) {
-        if (queue_pop(p->q, &item, lock_wait_out) == QUEUE_SHUTDOWN) {
+        self->state = WORKER_IDLE;
+        if (queue_pop(p->q, &item, lock_wait_out, &self->state) == QUEUE_SHUTDOWN) {
             return NULL; /* shut down and drained */
         }
+        self->state = WORKER_RUNNING;
         stats_record_lock_wait(p->server_stats, lock_wait_out);
-        serve(p, item, &seed);
+        serve(self, item, &seed);
     }
 }
 
@@ -161,8 +174,8 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, stats 
         return NULL;
     }
 
-    p->threads = calloc((size_t)worker_count, sizeof *p->threads);
-    if (!p->threads) {
+    p->workers = calloc((size_t)worker_count, sizeof *p->workers);
+    if (!p->workers) {
         free(p);
         return NULL;
     }
@@ -173,7 +186,9 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, stats 
     p->send_timeout_ms    = send_timeout_ms;
 
     for (int i = 0; i < worker_count; i++) {
-        if (pthread_create(&p->threads[i], NULL, worker_main, p) != 0) {
+        p->workers[i].p     = p;
+        p->workers[i].state = WORKER_IDLE;
+        if (pthread_create(&p->workers[i].thread, NULL, worker_main, &p->workers[i]) != 0) {
             pool_stop(p); /* stops the ones already running */
             return NULL;
         }
@@ -189,9 +204,17 @@ void pool_stop(pool *p) {
 
     shutdown_queue(p->q); /* wake every worker blocked in pop */
     for (int i = 0; i < p->count; i++) {
-        pthread_join(p->threads[i], NULL);
+        pthread_join(p->workers[i].thread, NULL);
     }
 
-    free(p->threads);
+    free(p->workers);
     free(p);
+}
+
+int pool_get_worker_count(const pool *p) {
+    return p ? p->count : 0;
+}
+
+char pool_get_worker_state(const pool *p, int index) {
+    return p->workers[index].state;
 }

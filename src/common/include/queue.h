@@ -4,6 +4,7 @@
 #include "queue_item.h"
 
 #include <semaphore.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -86,11 +87,13 @@ queue_status queue_try_push(queue *q, queue_item item,
  * @param q The queue to pop from
  * @param out The location to store the popped item
  * @param lock_wait Where to report the queue mutex wait on QUEUE_OK, or NULL to skip timing
+ * @param worker_state Set to WORKER_LOCK once an item is available and the caller starts
+ * waiting on the queue mutex, or NULL to skip
  *
  * @return QUEUE_OK on success, QUEUE_SHUTDOWN if the queue is shut down and empty
  */
-queue_status queue_pop(queue *q, queue_item *out,
-                       queue_lock_wait *lock_wait); /* blocks until item or shutdown */
+queue_status queue_pop(queue *q, queue_item *out, queue_lock_wait *lock_wait,
+                       _Atomic char *worker_state); /* blocks until item or shutdown */
 
 /**
  * @brief Shuts down the queue, waking all blocked pushers and poppers

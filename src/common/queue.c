@@ -204,12 +204,16 @@ static void remove_item(queue *q, queue_item *out) {
     }
 }
 
-queue_status queue_pop(queue *q, queue_item *out, queue_lock_wait *lock_wait) {
+queue_status queue_pop(queue *q, queue_item *out, queue_lock_wait *lock_wait,
+                       _Atomic char *worker_state) {
     if (q == NULL) {
         return QUEUE_SHUTDOWN;
     }
 
     wait_semaphore(&q->full_slots);
+    if (worker_state) {
+        *worker_state = WORKER_LOCK;
+    }
     timed_lock(q, lock_wait);
 
     if (q->count > 0) {

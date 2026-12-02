@@ -125,7 +125,7 @@ static void *push_one(void *arg) {
 
 static void *pop_one(void *arg) {
     single_op_args *args = arg;
-    args->status         = queue_pop(args->q, &args->item, NULL);
+    args->status         = queue_pop(args->q, &args->item, NULL, NULL);
     atomic_store(&args->done, 1);
     return NULL;
 }
@@ -150,7 +150,7 @@ static void *produce(void *arg) {
 static void *consume(void *arg) {
     consumer_args *args = arg;
     queue_item     item;
-    while (queue_pop(args->q, &item, NULL) == QUEUE_OK) {
+    while (queue_pop(args->q, &item, NULL, NULL) == QUEUE_OK) {
         args->ids[args->popped] = item.fd;
         args->popped++;
     }
@@ -159,7 +159,7 @@ static void *consume(void *arg) {
 
 static void assert_pop_equals(int expected_id) {
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL, NULL));
     TEST_ASSERT_EQUAL_INT(expected_id, item.fd);
 }
 
@@ -278,7 +278,7 @@ void test_queue_push_blocks_when_full(void) {
     bool blocked_while_full = atomic_load(&args.done) == 0;
 
     queue_item   item;
-    queue_status first_pop = queue_pop(q, &item, NULL);
+    queue_status first_pop = queue_pop(q, &item, NULL, NULL);
     pthread_join(pusher, NULL);
 
     TEST_ASSERT_TRUE(blocked_while_full);
@@ -354,7 +354,7 @@ void test_queue_pop_drain(void) {
     assert_pop_equals(2);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL, NULL));
 }
 
 void test_shutdown_queue_wakes_pusher(void) {
@@ -381,7 +381,7 @@ void test_queue_pop_after_drained(void) {
 
     queue_item item;
     for (int i = 0; i < 3; i++) {
-        TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
+        TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL, NULL));
     }
 }
 
@@ -403,7 +403,7 @@ void test_shutdown_queue_rejected_pusher_keeps_items(void) {
     assert_pop_equals(1);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL, NULL));
 }
 
 void test_queue_try_push_full(void) {
@@ -418,7 +418,7 @@ void test_queue_try_push_full(void) {
     assert_pop_equals(1);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL, NULL));
 }
 
 void test_queue_push_after_shutdown(void) {
@@ -431,7 +431,7 @@ void test_queue_push_after_shutdown(void) {
     TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_try_push(q, make_item(2), NULL));
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_SHUTDOWN, queue_pop(q, &item, NULL, NULL));
 }
 
 void test_queue_capacity_one(void) {
@@ -597,7 +597,7 @@ void test_priority_set_from_enqueue_time(void) {
     clock_gettime(CLOCK_MONOTONIC, &after);
 
     queue_item item;
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL, NULL));
 
     int64_t before_ns  = timespec_to_ns(&before);
     int64_t after_ns   = timespec_to_ns(&after);
@@ -620,7 +620,7 @@ void test_queue_lock_wait_uncontended(void) {
 
     TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, make_item(1), &push_wait));
     TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_try_push(q, make_item(2), &try_push_wait));
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, &pop_wait));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, &pop_wait, NULL));
 
     TEST_ASSERT_FALSE(push_wait.contended);
     TEST_ASSERT_EQUAL_INT64(0, push_wait.wait_ns);
@@ -663,7 +663,7 @@ void test_queue_keeps_accept_time(void) {
     TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_push(q, pushed, NULL));
 
     queue_item popped;
-    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &popped, NULL));
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &popped, NULL, NULL));
     TEST_ASSERT_EQUAL_INT64(timespec_to_ns(&pushed.accept_time),
                             timespec_to_ns(&popped.accept_time));
 }
