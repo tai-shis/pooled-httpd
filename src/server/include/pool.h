@@ -29,4 +29,10 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, stats 
  * Safe to call with NULL. */
 void pool_stop(pool *p);
 
+/* Number of workers running. 0 for a NULL pool. */
+int pool_get_worker_count(const pool *p);
+
+/* Current state of workers[index] */
+char pool_get_worker_state(const pool *p, int index);
+
 #endif

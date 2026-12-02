@@ -41,4 +41,10 @@
 #define NO_FILE_LOGGING (-1)
 #define LOG_FILE_MODE 0644
 
+// WORKER STATES
+#define WORKER_RUNNING 'R' // ready or running on a CPU
+#define WORKER_IDLE 'I'    // waiting on full_slots for work
+#define WORKER_BLOCKED 'B' // blocked on I/O or a sleep while serving
+#define WORKER_LOCK 'L'    // waiting on the queue mutex
+
 #endif
