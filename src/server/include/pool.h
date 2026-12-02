@@ -2,8 +2,11 @@
 #define POOL_H
 
 #include "queue.h"
+#include "routes.h"
 #include "service_time.h"
 #include "stats.h"
+
+#include <stdint.h>
 
 typedef struct pool pool; /* opaque: thread ids and shared context live in pool.c */
 
@@ -34,5 +37,20 @@ int pool_get_worker_count(const pool *p);
 
 /* Current state of workers[index] */
 char pool_get_worker_state(const pool *p, int index);
+
+/* Per worker stats */
+typedef struct {
+    char     state;          /* WORKER_N */
+    uint64_t requests;       /* # of requests finished */
+    int64_t  busy_ns;        /* total time spent from dequeue -> done */
+    int64_t  cpu_ns;         /* the thread's total CPU time */
+    route_id route;          /* route being served, ROUTE_UNKNOWN when not serving */
+    int64_t  serve_start_ns; /* CLOCK_MONOTONIC dequeue time of the current request */
+    int64_t  lock_wait_ns;   /* time blocked on the queue mutex in pop */
+    uint64_t contended;      /* pops that had to block on the queue mutex */
+} worker_info;
+
+/* Reads workers[index] into out. Call only between pool_start() and pool_stop(). */
+void pool_get_worker_info(const pool *p, int index, worker_info *out);
 
 #endif

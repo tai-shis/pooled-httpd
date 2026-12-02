@@ -131,7 +131,7 @@ We also record CPU time per request (`CLOCK_THREAD_CPUTIME_ID`), so service time
 - **Worker states:** each worker writes its entry, no lock. The stats thread is responsible for reading them
 - **Stats thread:** every ~100ms it locks the status struct to copy it. Prints after copy is complete
 - **Overhead check:** `--no-stats` runtime flag (stats on by default) used to measure the instrumentation overhead. When off, the stats struct is never created and every stats call is a no-op.
-- **Output streams:** `stdout` carries line-buffered snapshots (t=12.3 rps=840 q=17/64 lockwait=3.1%...). Request lines, errors, and startup config go to `stderr`. Every request is logged to a file. CSV summaries are computed from request logs.
+- **Output streams:** `stdout` carries line-buffered snapshots: one `config` line at startup, then one block per snapshot made of a `snap` line (totals), one `worker` line per worker, one `route` line per route, and `end`. Counters and `_ns` fields are running sums, so a reader takes the change between two blocks for per-interval values. Request lines, errors, and the startup config go to `stderr`. Every request is logged to a file. CSV summaries are computed from request logs.
 - **Headless operation:** server never draws UI itself, so benchmarks run the same binary with no reader. If the reader stops reading the pipe, only the stats thread blocks, not the workers.
 
 ## Load generator (Part 3)

@@ -51,6 +51,21 @@ static void assert_snapshot_is_zero(const stats_snapshot *snapshot) {
     TEST_ASSERT_EQUAL_UINT64(0, snapshot->total_rejected);
     TEST_ASSERT_EQUAL_UINT64(0, snapshot->lock_uncontended_count);
     TEST_ASSERT_EQUAL_UINT64(0, snapshot->lock_contended_count);
+    for (int route = 0; route < ROUTE_COUNT; route++) {
+        TEST_ASSERT_EQUAL_UINT64(0, snapshot->routes[route].requests);
+        TEST_ASSERT_EQUAL_INT64(0, snapshot->routes[route].total_queue_wait_ns);
+        TEST_ASSERT_EQUAL_INT64(0, snapshot->routes[route].total_service_ns);
+        TEST_ASSERT_EQUAL_INT64(0, snapshot->routes[route].total_cpu_service_ns);
+        TEST_ASSERT_EQUAL_INT64(0, snapshot->routes[route].total_end_to_end_ns);
+        TEST_ASSERT_EQUAL_INT64(0, snapshot->routes[route].total_prediction_error_ns);
+    }
+}
+
+static request_sample make_route_sample(route_id route, int64_t base_ns) {
+    request_sample sample      = make_sample(base_ns, base_ns * 2, base_ns * 3, base_ns * 4);
+    sample.route               = route;
+    sample.prediction_error_ns = base_ns * 5;
+    return sample;
 }
 
 static void test_initialize_stats_succeeds(void) {
@@ -173,6 +188,42 @@ static void test_concurrent_updates_give_exact_totals(void) {
     TEST_ASSERT_EQUAL_UINT64(TOTAL_UPDATES, snapshot.total_rejected);
 }
 
+static void test_requests_add_to_their_own_route(void) {
+    request_sample slow_first  = make_route_sample(ROUTE_SLOW, 10);
+    request_sample slow_second = make_route_sample(ROUTE_SLOW, 20);
+    request_sample api         = make_route_sample(ROUTE_API, 100);
+
+    stats_record_request(s, &slow_first);
+    stats_record_request(s, &slow_second);
+    stats_record_request(s, &api);
+
+    stats_snapshot snapshot = take_snapshot(s);
+    route_totals  *slow     = &snapshot.routes[ROUTE_SLOW];
+    TEST_ASSERT_EQUAL_UINT64(2, slow->requests);
+    TEST_ASSERT_EQUAL_INT64(30, slow->total_queue_wait_ns);
+    TEST_ASSERT_EQUAL_INT64(60, slow->total_service_ns);
+    TEST_ASSERT_EQUAL_INT64(90, slow->total_cpu_service_ns);
+    TEST_ASSERT_EQUAL_INT64(120, slow->total_end_to_end_ns);
+    TEST_ASSERT_EQUAL_INT64(150, slow->total_prediction_error_ns);
+
+    TEST_ASSERT_EQUAL_UINT64(1, snapshot.routes[ROUTE_API].requests);
+    TEST_ASSERT_EQUAL_INT64(500, snapshot.routes[ROUTE_API].total_prediction_error_ns);
+    TEST_ASSERT_EQUAL_UINT64(0, snapshot.routes[ROUTE_FAST].requests);
+    TEST_ASSERT_EQUAL_UINT64(3, snapshot.requests);
+}
+
+static void test_invalid_route_counts_only_in_totals(void) {
+    request_sample unknown = make_route_sample(ROUTE_UNKNOWN, 10);
+
+    stats_record_request(s, &unknown);
+
+    stats_snapshot snapshot = take_snapshot(s);
+    TEST_ASSERT_EQUAL_UINT64(1, snapshot.requests);
+    for (int route = 0; route < ROUTE_COUNT; route++) {
+        TEST_ASSERT_EQUAL_UINT64(0, snapshot.routes[route].requests);
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_initialize_stats_succeeds);
@@ -183,5 +234,7 @@ int main(void) {
     RUN_TEST(test_rejections_counted);
     RUN_TEST(test_null_arguments_ignored);
     RUN_TEST(test_concurrent_updates_give_exact_totals);
+    RUN_TEST(test_requests_add_to_their_own_route);
+    RUN_TEST(test_invalid_route_counts_only_in_totals);
     return UNITY_END();
 }

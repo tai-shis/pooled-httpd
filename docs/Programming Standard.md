@@ -26,6 +26,9 @@ Every function used gets a row in the table below, added by whoever first uses i
 | `write()` | No ATTRIBUTES section (system call) | Atomic per call on a file opened with `O_APPEND`, and on pipes for writes up to `PIPE_BUF` bytes. Returns -1 with `errno` set to `EINTR` when interrupted; retry. |
 | `close()` | No ATTRIBUTES section (system call) | |
 | `clock_gettime()` | MT-Safe | |
+| `pthread_getcpuclockid()` | MT-Safe | |
+| `pthread_setname_np()` | MT-Safe | Linux only. Names longer than 15 characters fail with `ERANGE`. |
+| `getpid()` | No ATTRIBUTES section (system call) | Always succeeds. |
 
 Signal handlers may only call **async-signal-safe** functions (`man 7 signal-safety`). `printf()`, `malloc()`, and `pthread_mutex_lock()` are not async-signal-safe.
 

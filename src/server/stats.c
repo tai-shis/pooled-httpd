@@ -46,6 +46,16 @@ void stats_record_request(stats *s, const request_sample *sample) {
     s->totals.total_cpu_service_ns += sample->cpu_service_ns;
     s->totals.total_end_to_end_ns += sample->end_to_end_ns;
 
+    if (sample->route >= 0 && sample->route < ROUTE_COUNT) {
+        route_totals *route = &s->totals.routes[sample->route];
+        route->requests++;
+        route->total_queue_wait_ns += sample->queue_wait_ns;
+        route->total_service_ns += sample->service_ns;
+        route->total_cpu_service_ns += sample->cpu_service_ns;
+        route->total_end_to_end_ns += sample->end_to_end_ns;
+        route->total_prediction_error_ns += sample->prediction_error_ns;
+    }
+
     pthread_mutex_unlock(&s->lock);
 }
 

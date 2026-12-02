@@ -130,7 +130,14 @@ int main(int argc, char **argv) {
     }
 
     if (server_stats) {
-        snapshots = stats_thread_start(server_stats, p);
+        stats_sources sources = {
+            .server_stats  = server_stats,
+            .p             = p,
+            .q             = q,
+            .service_times = service_times,
+            .server_config = &server_config,
+        };
+        snapshots = stats_thread_start(&sources);
         if (!snapshots) {
             goto cleanup;
         }

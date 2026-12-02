@@ -1,5 +1,6 @@
 #include "unity.h"
 #include "constants.h"
+#include "routes.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -25,8 +26,12 @@
 #define RUN_AFTER_REQUESTS_NS 350000000L /* room for at least 3 snapshots */
 #define OUTPUT_MAX 65536
 #define RESPONSE_MAX 1024
-#define MIN_SNAPSHOT_LINES 2
-#define SNAPSHOT_FIELDS 7
+#define MIN_SNAPSHOT_BLOCKS 2
+#define SNAP_FIELDS 12
+#define WORKER_FIELDS 9
+#define ROUTE_FIELDS 8
+#define NAME_MAX_TEXT 16
+#define MAX_OUTPUT_LINES 4096
 #define EXEC_FAILED 127
 
 static const char *server_path;
@@ -127,31 +132,103 @@ static int stop_server_and_read_output(void) {
     return status;
 }
 
-/* Fails the test unless line is exactly one snapshot with one state per worker */
-static double check_snapshot_line(const char *line) {
+/* Splits output into lines in place. Returns how many there are. */
+static int split_lines(char **lines) {
+    int count = 0;
+    for (char *line = output; *line != '\0' && count < MAX_OUTPUT_LINES; count++) {
+        char *newline = strchr(line, '\n');
+        *newline      = '\0';
+        lines[count]  = line;
+        line          = newline + 1;
+    }
+    return count;
+}
+
+/* Fails the test unless line is one snap line. Returns its reqs= value. */
+static uint64_t check_snap_line(const char *line) {
     double   elapsed_s;
     double   requests_per_s;
     double   lock_wait_pct;
     uint64_t contended;
     uint64_t uncontended;
     uint64_t rejected;
-    char     worker_states[MAX_THREADS + 1];
+    size_t   queue_count;
+    uint64_t requests;
+    int64_t  queue_wait_ns;
+    int64_t  service_ns;
+    int64_t  cpu_ns;
+    int64_t  residence_ns;
     int      consumed = -1;
 
-    /* the %256 width matches MAX_THREADS */
-    int fields = sscanf(line,
-                        "t=%lf rps=%lf lockwait=%lf%% contended=%" SCNu64 " uncontended=%" SCNu64
-                        " rejected=%" SCNu64 " w=%256[RIBL]%n",
-                        &elapsed_s, &requests_per_s, &lock_wait_pct, &contended, &uncontended,
-                        &rejected, worker_states, &consumed);
+    int fields = sscanf(
+        line,
+        "snap t=%lf rps=%lf lockwait=%lf%% contended=%" SCNu64 " uncontended=%" SCNu64
+        " rejected=%" SCNu64 " q=%zu reqs=%" SCNu64 " wait_ns=%" SCNd64 " svc_ns=%" SCNd64
+        " cpu_ns=%" SCNd64 " res_ns=%" SCNd64 "%n",
+        &elapsed_s, &requests_per_s, &lock_wait_pct, &contended, &uncontended, &rejected,
+        &queue_count, &requests, &queue_wait_ns, &service_ns, &cpu_ns, &residence_ns, &consumed);
 
-    TEST_ASSERT_EQUAL_INT_MESSAGE(SNAPSHOT_FIELDS, fields, line);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(SNAP_FIELDS, fields, line);
     TEST_ASSERT_EQUAL_INT_MESSAGE((int)strlen(line), consumed, line);
-    TEST_ASSERT_EQUAL_INT_MESSAGE(WORKER_COUNT, (int)strlen(worker_states), line);
-    return requests_per_s;
+    return requests;
 }
 
-void test_stdout_carries_only_snapshot_lines(void) {
+/* Fails the test unless line is the worker line for id. Returns its reqs= value. */
+static uint64_t check_worker_line(const char *line, int id) {
+    int      line_id;
+    char     state;
+    uint64_t requests;
+    int64_t  busy_ns;
+    int64_t  cpu_ns;
+    char     route[NAME_MAX_TEXT];
+    int64_t  since_ns;
+    int64_t  lock_wait_ns;
+    uint64_t contended;
+    int      consumed = -1;
+
+    /* the %15s width matches NAME_MAX_TEXT */
+    int fields =
+        sscanf(line,
+               "worker id=%d st=%c reqs=%" SCNu64 " busy_ns=%" SCNd64 " cpu_ns=%" SCNd64
+               " route=%15s since_ns=%" SCNd64 " lockwait_ns=%" SCNd64 " contended=%" SCNu64 "%n",
+               &line_id, &state, &requests, &busy_ns, &cpu_ns, route, &since_ns, &lock_wait_ns,
+               &contended, &consumed);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(WORKER_FIELDS, fields, line);
+    TEST_ASSERT_EQUAL_INT_MESSAGE((int)strlen(line), consumed, line);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(id, line_id, line);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strchr("RIBL", state), line);
+    return requests;
+}
+
+/* Fails the test unless line is one route line. Returns its reqs= value for /fast, else 0. */
+static uint64_t check_route_line(const char *line) {
+    char     name[NAME_MAX_TEXT];
+    int64_t  tau_ns;
+    uint64_t requests;
+    int64_t  queue_wait_ns;
+    int64_t  service_ns;
+    int64_t  cpu_ns;
+    int64_t  residence_ns;
+    int64_t  error_ns;
+    int      consumed = -1;
+
+    int fields =
+        sscanf(line,
+               "route name=%15s tau_ns=%" SCNd64 " reqs=%" SCNu64 " wait_ns=%" SCNd64
+               " svc_ns=%" SCNd64 " cpu_ns=%" SCNd64 " res_ns=%" SCNd64 " err_ns=%" SCNd64 "%n",
+               name, &tau_ns, &requests, &queue_wait_ns, &service_ns, &cpu_ns, &residence_ns,
+               &error_ns, &consumed);
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(ROUTE_FIELDS, fields, line);
+    TEST_ASSERT_EQUAL_INT_MESSAGE((int)strlen(line), consumed, line);
+    return strcmp(name, "/fast") == 0 ? requests : 0;
+}
+
+void test_stdout_carries_config_then_snapshot_blocks(void) {
+    static char *lines[MAX_OUTPUT_LINES];
+    const int    block_lines = 1 + WORKER_COUNT + ROUTE_COUNT + 1; /* snap, workers, routes, end */
+
     start_server(NULL);
     for (int request = 0; request < REQUEST_COUNT; request++) {
         TEST_ASSERT_TRUE(send_request());
@@ -165,20 +242,38 @@ void test_stdout_carries_only_snapshot_lines(void) {
     TEST_ASSERT_TRUE_MESSAGE(length > 0, "no output on stdout");
     TEST_ASSERT_EQUAL_CHAR_MESSAGE('\n', output[length - 1], "last line is incomplete");
 
-    int  line_count          = 0;
-    bool saw_served_requests = false;
-    for (char *line = output; *line != '\0'; line++) {
-        char *newline = strchr(line, '\n');
-        *newline      = '\0';
-        if (check_snapshot_line(line) > 0.0) {
-            saw_served_requests = true;
+    int line_count = split_lines(lines);
+    TEST_ASSERT_EQUAL_STRING_LEN("config ", lines[0], strlen("config "));
+    TEST_ASSERT_NOT_NULL(strstr(lines[0], " model=pool "));
+    TEST_ASSERT_NOT_NULL(strstr(lines[0], " workers=" WORKER_COUNT_TEXT " "));
+
+    int block_count = (line_count - 1) / block_lines;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1 + block_count * block_lines, line_count,
+                                  "output ends partway through a block");
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(MIN_SNAPSHOT_BLOCKS, block_count);
+
+    uint64_t total_requests  = 0;
+    uint64_t worker_requests = 0;
+    uint64_t fast_requests   = 0;
+    for (int block = 0; block < block_count; block++) {
+        char **block_start = &lines[1 + block * block_lines];
+
+        total_requests  = check_snap_line(block_start[0]);
+        worker_requests = 0;
+        for (int id = 0; id < WORKER_COUNT; id++) {
+            worker_requests += check_worker_line(block_start[1 + id], id);
         }
-        line_count++;
-        line = newline;
+        fast_requests = 0;
+        for (int route = 0; route < ROUTE_COUNT; route++) {
+            fast_requests += check_route_line(block_start[1 + WORKER_COUNT + route]);
+        }
+        TEST_ASSERT_EQUAL_STRING("end", block_start[block_lines - 1]);
     }
 
-    TEST_ASSERT_GREATER_OR_EQUAL_INT(MIN_SNAPSHOT_LINES, line_count);
-    TEST_ASSERT_TRUE_MESSAGE(saw_served_requests, "no snapshot counted the requests sent");
+    /* the last block was printed after every request finished */
+    TEST_ASSERT_EQUAL_UINT64(REQUEST_COUNT, total_requests);
+    TEST_ASSERT_EQUAL_UINT64(REQUEST_COUNT, worker_requests);
+    TEST_ASSERT_EQUAL_UINT64(REQUEST_COUNT, fast_requests);
 }
 
 void test_no_stats_leaves_stdout_empty(void) {
@@ -199,7 +294,7 @@ int main(int argc, char **argv) {
     server_path = argv[1];
 
     UNITY_BEGIN();
-    RUN_TEST(test_stdout_carries_only_snapshot_lines);
+    RUN_TEST(test_stdout_carries_config_then_snapshot_blocks);
     RUN_TEST(test_no_stats_leaves_stdout_empty);
     return UNITY_END();
 }

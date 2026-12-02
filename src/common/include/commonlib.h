@@ -37,4 +37,20 @@ double get_elapsed_ms(const struct timespec *start, const struct timespec *end);
  */
 int64_t get_elapsed_ns(const struct timespec *start, const struct timespec *end);
 
+/**
+ * @brief Converts a timespec to nanoseconds
+ *
+ * @param time The timespec to convert
+ * @return The time in nanoseconds
+ */
+int64_t timespec_to_ns(const struct timespec *time);
+
+/**
+ * @brief Names the calling thread, as shown in /proc and debuggers. Linux limits
+ * names to 15 characters, and a longer name leaves the thread unnamed.
+ *
+ * @param name The new name
+ */
+void set_thread_name(const char *name);
+
 #endif

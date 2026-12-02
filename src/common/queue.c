@@ -97,10 +97,6 @@ static void insert_item(queue *q, queue_item item) {
     }
 }
 
-static int64_t timespec_to_ns(const struct timespec *ts) {
-    return (int64_t)ts->tv_sec * NS_PER_S + (int64_t)ts->tv_nsec;
-}
-
 static void populate_priority_fields(queue_item *item) {
     clock_gettime(CLOCK_MONOTONIC, &item->enqueue_time);
     item->priority = timespec_to_ns(&item->enqueue_time) + item->cost_ns;
@@ -239,4 +235,15 @@ void shutdown_queue(queue *q) {
 
     post_semaphore(&q->empty_slots);
     post_semaphore(&q->full_slots);
+}
+
+size_t queue_get_count(queue *q) {
+    if (q == NULL) {
+        return 0;
+    }
+
+    wait_semaphore(&q->mutex);
+    size_t count = q->count;
+    post_semaphore(&q->mutex);
+    return count;
 }

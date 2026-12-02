@@ -18,10 +18,21 @@
 #include <unistd.h>
 #include <sys/socket.h>
 
+#define WORKER_NAME_MAX 16 /* Linux thread name limit, including the NULL */
+
+/* Each worker writes only its own atomics. The stats thread reads them with no lock. */
 typedef struct {
-    pthread_t    thread;
-    _Atomic char state;
-    struct pool *p;
+    pthread_t        thread;
+    clockid_t        cpu_clock; /* set once in pool_start, before the stats thread starts */
+    int              id;
+    _Atomic char     state;
+    _Atomic uint64_t requests;
+    _Atomic int64_t  busy_ns;
+    _Atomic int      route; /* route_id */
+    _Atomic int64_t  serve_start_ns;
+    _Atomic int64_t  lock_wait_ns;
+    _Atomic uint64_t contended;
+    struct pool     *p;
 } worker;
 
 struct pool {
@@ -51,19 +62,41 @@ static void read_clocks(struct timespec *wall, struct timespec *cpu, bool read_c
     }
 }
 
-static void record_request(stats *server_stats, const queue_item *item,
-                           const request_times *times) {
+static void record_request(stats *server_stats, const queue_item *item, const request_times *times,
+                           int64_t prediction_error_ns) {
     if (!server_stats) {
         return;
     }
 
     request_sample sample = {
-        .queue_wait_ns  = get_elapsed_ns(&item->enqueue_time, &times->dequeue),
-        .service_ns     = get_elapsed_ns(&times->dequeue, &times->done),
-        .cpu_service_ns = get_elapsed_ns(&times->dequeue_cpu, &times->done_cpu),
-        .end_to_end_ns  = get_elapsed_ns(&item->accept_time, &times->done),
+        .route               = item->route,
+        .queue_wait_ns       = get_elapsed_ns(&item->enqueue_time, &times->dequeue),
+        .service_ns          = get_elapsed_ns(&times->dequeue, &times->done),
+        .cpu_service_ns      = get_elapsed_ns(&times->dequeue_cpu, &times->done_cpu),
+        .end_to_end_ns       = get_elapsed_ns(&item->accept_time, &times->done),
+        .prediction_error_ns = prediction_error_ns,
     };
     stats_record_request(server_stats, &sample);
+}
+
+/* |service time - tau|, read before tau takes this request into account */
+static int64_t get_prediction_error_ns(service_time *service_times, route_id route,
+                                       int64_t service_ns) {
+    double tau_seconds = service_time_get(service_times, route);
+    if (tau_seconds <= 0.0) {
+        return 0; // no samples yet, so nothing was predicted
+    }
+
+    int64_t error_ns = service_ns - (int64_t)(tau_seconds * NS_PER_S);
+    return error_ns < 0 ? -error_ns : error_ns;
+}
+
+static void record_worker_lock_wait(worker *self, const queue_lock_wait *lock_wait) {
+    if (!lock_wait || !lock_wait->contended) {
+        return;
+    }
+    atomic_fetch_add(&self->contended, 1);
+    atomic_fetch_add(&self->lock_wait_ns, lock_wait->wait_ns);
 }
 
 /* Read until the end of the request headers (a blank line), so the request
@@ -96,6 +129,11 @@ static void serve(worker *self, queue_item item, unsigned *seed) {
     request_times times     = {0};
     read_clocks(&times.dequeue, &times.dequeue_cpu, measuring);
 
+    if (measuring) {
+        atomic_store(&self->serve_start_ns, timespec_to_ns(&times.dequeue));
+        atomic_store(&self->route, item.route);
+    }
+
     set_send_timeout(item.fd, p->send_timeout_ms);
     set_receive_timeout(item.fd, p->receive_timeout_ms);
 
@@ -119,11 +157,19 @@ static void serve(worker *self, queue_item item, unsigned *seed) {
 
     read_clocks(&times.done, &times.done_cpu, measuring);
 
+    int64_t service_ns          = get_elapsed_ns(&times.dequeue, &times.done);
+    int64_t prediction_error_ns = 0;
     if (info) {
-        int64_t service_ns = get_elapsed_ns(&times.dequeue, &times.done);
+        prediction_error_ns = get_prediction_error_ns(p->service_times, item.route, service_ns);
         service_time_update(p->service_times, item.route, (double)service_ns / NS_PER_S);
     }
-    record_request(p->server_stats, &item, &times);
+    record_request(p->server_stats, &item, &times, prediction_error_ns);
+
+    if (measuring) {
+        atomic_fetch_add(&self->busy_ns, service_ns);
+        atomic_fetch_add(&self->requests, 1);
+        atomic_store(&self->route, ROUTE_UNKNOWN);
+    }
 }
 
 static void *worker_main(void *arg) {
@@ -133,6 +179,10 @@ static void *worker_main(void *arg) {
     queue_item       item;
     queue_lock_wait  lock_wait;
     queue_lock_wait *lock_wait_out = p->server_stats ? &lock_wait : NULL;
+    char             name[WORKER_NAME_MAX];
+
+    snprintf(name, sizeof name, "worker-%d", self->id);
+    set_thread_name(name);
 
     for (;;) {
         self->state = WORKER_IDLE;
@@ -141,6 +191,7 @@ static void *worker_main(void *arg) {
         }
         self->state = WORKER_RUNNING;
         stats_record_lock_wait(p->server_stats, lock_wait_out);
+        record_worker_lock_wait(self, lock_wait_out);
         serve(self, item, &seed);
     }
 }
@@ -170,13 +221,20 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, stats 
     p->send_timeout_ms    = send_timeout_ms;
 
     for (int i = 0; i < worker_count; i++) {
-        p->workers[i].p     = p;
-        p->workers[i].state = WORKER_IDLE;
-        if (pthread_create(&p->workers[i].thread, NULL, worker_main, &p->workers[i]) != 0) {
+        worker *self = &p->workers[i];
+        self->p      = p;
+        self->id     = i;
+        self->state  = WORKER_IDLE;
+        self->route  = ROUTE_UNKNOWN;
+        if (pthread_create(&self->thread, NULL, worker_main, self) != 0) {
             pool_stop(p); /* stops the ones already running */
             return NULL;
         }
         p->count++;
+        if (pthread_getcpuclockid(self->thread, &self->cpu_clock) != SUCCESS) {
+            pool_stop(p);
+            return NULL;
+        }
     }
     return p;
 }
@@ -201,4 +259,21 @@ int pool_get_worker_count(const pool *p) {
 
 char pool_get_worker_state(const pool *p, int index) {
     return p->workers[index].state;
+}
+
+void pool_get_worker_info(const pool *p, int index, worker_info *out) {
+    worker         *self = &p->workers[index];
+    struct timespec cpu_time;
+
+    out->state          = atomic_load(&self->state);
+    out->requests       = atomic_load(&self->requests);
+    out->busy_ns        = atomic_load(&self->busy_ns);
+    out->route          = (route_id)atomic_load(&self->route);
+    out->serve_start_ns = atomic_load(&self->serve_start_ns);
+    out->lock_wait_ns   = atomic_load(&self->lock_wait_ns);
+    out->contended      = atomic_load(&self->contended);
+    out->cpu_ns         = 0;
+    if (clock_gettime(self->cpu_clock, &cpu_time) == SUCCESS) {
+        out->cpu_ns = timespec_to_ns(&cpu_time);
+    }
 }

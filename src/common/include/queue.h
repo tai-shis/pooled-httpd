@@ -101,4 +101,11 @@ queue_status queue_pop(queue *q, queue_item *out, queue_lock_wait *lock_wait,
  */
 void shutdown_queue(queue *q); /* wakes all blocked pushers/poppers */
 
+/**
+ * @brief Reads how many items are in the queue right now, under the queue mutex
+ * @param q The queue to read
+ * @return The item count, or 0 if q is NULL
+ */
+size_t queue_get_count(queue *q);
+
 #endif
