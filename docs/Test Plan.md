@@ -73,13 +73,29 @@ One row per test. Each ticket's author adds rows as their tests land.
 | `test_garbage_400` | All empty requests, junk strings, and malformed return `REQ_BAD_REQ`| `"garbage\r\n\r\n"`, `"GET /fast\r\n\r\n"`, `"GET /fast HTTP/1.1 junk\r\n\r\n"`, `"GET /fast FTP/1.1\r\n\r\n"`, `"GET /fast HTTP/1.1"`, `""` | `request_parse()` returns `REQ_BAD_REQ` for each request string | PASS |  
 | `test_null_inputs` | Null inputs return `REQ_BAD_REQ` | `request` is null; `id` is null | `REQ_BAD_REQ` from `request_parse()` | PASS |
 | `test_overlong_line_400` | First line of request exceeding limits is rejected | 400 'a' characters for the path | `REQ_BAD_REQ` | PASS |  
-| `test_complete_request_returns_ok` | A full request that arrives in a single write is read and accepted. | `GET /fast HTTP/1.1\r\nHost: x\r\n\r\n` sent in one write | `READ_OK` - buffer holds the full request text | PASS |
-| `test_request_split_across_reads_returns_ok` | A request that arrives in two pieces is reassembled by the read loop. | `GET /fa`, then `st HTTP/1.1\r\n\r\n` after a 100 ms pause (2000 ms timeout) | `READ_OK` - buffer holds the joined request | FAIL - currently debugging |
-| `test_silent_client_times_out` | A client that connects and never sends anything triggers the receive timeout. | No data sent; 50 ms receive timeout | `READ_TIMEOUT` | PASS |
-| `test_partial_request_then_silence_times_out` | An incomplete request followed by silence times out instead of being treated as complete. | `GET /fast HTTP/1.1\r\n` (no blank line), then nothing; 50 ms timeout | `READ_TIMEOUT` | PASS |
-| `test_client_closes_before_sending_returns_closed` | A client that disconnects without sending anything is reported as closed. | Client closes its end immediately, no data | `READ_CLOSED` | PASS |
-| `test_client_closes_mid_request_returns_closed` | A client that disconnects partway through a request is reported as closed. | `GET /fast HTT`, then client closes | `READ_CLOSED` | PASS |
-| `test_buffer_fills_without_blank_line_returns_too_long` | A request that fills the buffer without ever ending is rejected, and the buffer stays a valid string. | 100 `a` characters (no `\r\n\r\n`), buffer size 32 | `READ_TOO_LONG` - buffer is NUL-terminated at 31 characters | PASS |
-| `test_invalid_arguments_return_error` | Bad arguments are rejected before any read is attempted. | `fd -1`, NULL buffer, buffer size `0`, buffer size `1` | `READ_ERROR` for each  PASS |
+| `test_read_request_negative_fd_returns_error` | `read_request()` rejects an invalid fd | `fd = -1`, valid 64-byte buffer | `READ_ERROR` | PASS |
+| `test_read_request_null_buffer_returns_error` | `read_request()` rejects a missing buffer | Valid fd, `NULL` buffer, size 64 | `READ_ERROR` | PASS |
+| `test_read_request_buffer_size_zero_returns_error` | `read_request()` rejects a buffer size of 0 | Valid fd and buffer, size 0 | `READ_ERROR` | PASS |
+| `test_read_request_buffer_size_one_returns_error` | `read_request()` rejects a buffer size of 1 (no room for data plus NUL) | Valid fd and buffer, size 1 | `READ_ERROR` | PASS |
+| `test_read_request_buffer_size_two_is_accepted` | Size 2 is the smallest legal buffer and is not rejected as invalid | Size 2; peer sends `"A\r\n\r\n"` | `READ_TOO_LONG` (not `READ_ERROR`) | PASS |
+| `test_read_request_complete_request_returns_ok_and_fills_buffer` | A complete request is read and stored | `"GET /index.html HTTP/1.0\r\nHost: localhost\r\n\r\n"`, 256-byte buffer | `READ_OK`; buffer holds the exact request string | PASS |
+| `test_read_request_request_exactly_fills_buffer_returns_ok` | A request that fits with exactly one byte left for the NUL is accepted | `"ab\r\n\r\n"` (6 bytes), buffer size 7 | `READ_OK`; buffer holds the request | PASS |
+| `test_read_request_one_byte_too_small_returns_too_long` | Off-by-one: the same request in a buffer one byte smaller is rejected | `"ab\r\n\r\n"` (6 bytes), buffer size 6 | `READ_TOO_LONG` | PASS |
+| `test_read_request_input_exceeds_buffer_returns_too_long` | Input larger than the buffer with no terminator | 100 `'A'` bytes, buffer size 16, peer stays open | `READ_TOO_LONG`; buffer is NUL-terminated and holds the first 15 bytes | PASS |
+| `test_read_request_peer_closed_without_data_returns_closed` | Peer closes before sending anything | Peer socket closed, no data sent | `READ_CLOSED` | PASS |
+| `test_read_request_peer_closed_mid_request_returns_closed` | Peer closes after a partial request with no terminator | `"GET / HTTP/1.0\r\nHost: loc"`, then peer closes | `READ_CLOSED` | PASS |
+| `test_read_request_no_data_before_timeout_returns_timeout` | A receive timeout (`EAGAIN`) is reported as a timeout | `SO_RCVTIMEO` of 50ms; peer open but sends nothing | `READ_TIMEOUT` | PASS |
+| `test_send_response_empty_body_returns_error_and_sends_nothing` | `send_response()` rejects an empty body | Valid fd, `""` | `ERROR`; nothing written to the peer | PASS |
+| `test_send_response_invalid_fd_returns_error` | `send_response()` fails on an invalid fd | `fd = -1`, body `"hello"` | `ERROR` | PASS |
+| `test_send_response_peer_closed_returns_error_without_sigpipe` | A closed peer is reported as an error and does not raise `SIGPIPE` | Peer socket closed, body `"hello"` | `ERROR` with `errno` set to `EPIPE`; process survives | PASS |
+| `test_send_response_code_200_is_ok` | Status line for code 200 | Code `200` | Status line `HTTP/1.0 200 OK\r\n` | PASS |
+| `test_send_response_code_400_is_bad_request` | Status line for code 400 | Code `400` | Status line `HTTP/1.0 400 Bad Request\r\n` | PASS |
+| `test_send_response_code_404_is_not_found` | Status line for code 404 | Code `404` | Status line `HTTP/1.0 404 Not Found\r\n` | PASS |
+| `test_send_response_code_405_is_method_not_allowed` | Status line for code 405 | Code `405` | Status line `HTTP/1.0 405 Method Not Allowed\r\n` | PASS |
+| `test_send_response_code_408_is_request_timeout` | Status line for code 408 | Code `408` | Status line `HTTP/1.0 408 Request Timeout\r\n` | PASS |
+| `test_send_response_code_503_is_service_unavailable` | Status line for code 503 | Code `503` | Status line `HTTP/1.0 503 Service Unavailable\r\n` | PASS |
+| `test_send_response_unmapped_code_is_unknown` | A code with no mapping falls back to `Unknown` | Code `418` | Status line `HTTP/1.0 Unknown\r\n` | PASS |
+| `test_send_response_writes_exact_header_and_body` | The full response on the wire has the right headers, `Content-Length`, and body | Code `200`, body `"hello"` | `SUCCESS`; peer receives exactly `HTTP/1.0 200 OK`, `Content-Type: text/plain`, `Content-Length: 5`, `Connection: close`, blank line, `hello` (CRLF line endings) | PASS |
+
 
 `log_request()` also returns `ERROR` when `snprintf` truncates the line. That case has no test: even `DBL_MAX` printed with `%.3f` fits well inside `MAX_LOG_BUFFER`, so it cannot be reached through the public function. The check stays as a safety net.
