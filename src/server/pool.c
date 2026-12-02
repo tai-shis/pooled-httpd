@@ -3,6 +3,7 @@
 #include "net_io.h"
 #include "request_log.h"
 #include "routes.h"
+#include "serverlib.h"
 #include "constants.h"
 #include <errno.h>
 #include <pthread.h>
@@ -65,17 +66,6 @@ static void record_request(stats *server_stats, const queue_item *item,
     stats_record_request(server_stats, &sample);
 }
 
-static void sleep_ms(long ms) {
-    if (ms <= 0) {
-        return;
-    }
-    struct timespec requested = {.tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000};
-    struct timespec remaining;
-    while (nanosleep(&requested, &remaining) == -1 && errno == EINTR) {
-        requested = remaining;
-    }
-}
-
 /* Read until the end of the request headers (a blank line), so the request
  * is fully consumed before we reply and close. Gives up on client close,
  * error, or receive timeout. */
@@ -111,21 +101,15 @@ static void serve(worker *self, queue_item item, unsigned *seed) {
 
     const route_info *info = route_get(item.route);
 
-    self->state = WORKER_BLOCKED;
     if (info) {
-        long mean   = (long)info->mean_ms;
-        long jitter = mean * (long)info->jitter_pct / 100;
-        long work   = mean;
+        self->state = info->kind == ROUTE_KIND_SLEEP ? WORKER_BLOCKED : WORKER_RUNNING;
+        service_route(item.route, seed);
 
-        if (jitter > 0) {
-            work += (long)(rand_r(seed) % (2 * (unsigned long)jitter + 1)) - jitter;
-        }
-
-        sleep_ms(work);
-
+        self->state = WORKER_BLOCKED;
         read_request(item.fd);
         send_response(item.fd, 200, "OK", "ok\n");
     } else {
+        self->state = WORKER_BLOCKED;
         read_request(item.fd);
         send_response(item.fd, 404, "Not Found", "not found\n");
     }
