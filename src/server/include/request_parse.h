@@ -15,10 +15,10 @@ typedef enum {
 /**
  * @brief Parses the request string, returns the route for
  * the request and a status.
- * 
+ *
  * @param request the unparsed request
  * @param out_route the resulting route built from the request (if valid)
- * 
+ *
  * @return request_status
  */
 request_status request_parse(const char *request, route_id *out_route);

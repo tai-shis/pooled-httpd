@@ -45,7 +45,7 @@ void tearDown(void) {
 
 /** Writes exactly n bytes to fd, failing the test if it can't. */
 static void feed(int fd, const char *data, size_t n) {
-    TEST_ASSERT_EQUAL_INT((int) n, (int) send(fd, data, n, MSG_NOSIGNAL));
+    TEST_ASSERT_EQUAL_INT((int)n, (int)send(fd, data, n, MSG_NOSIGNAL));
 }
 
 /**
@@ -59,7 +59,7 @@ static size_t drain(int fd, char *out, size_t cap) {
         if (n <= 0) {
             break;
         }
-        total += (size_t) n;
+        total += (size_t)n;
     }
     out[total] = '\0';
     return total;
@@ -100,7 +100,7 @@ void test_read_request_buffer_size_two_is_accepted(void) {
     /* Boundary: 2 is the smallest legal size (1 data byte + NUL). It must
      * not be rejected as invalid; this request simply cannot fit, so the
      * result is READ_TOO_LONG rather than READ_ERROR. */
-    char buf[2];
+    char       buf[2];
     const char req[] = "A\r\n\r\n";
     feed(fd[1], req, strlen(req));
 
@@ -110,7 +110,7 @@ void test_read_request_buffer_size_two_is_accepted(void) {
 /* read_request: successful reads */
 
 void test_read_request_complete_request_returns_ok_and_fills_buffer(void) {
-    char buf[256];
+    char       buf[256];
     const char req[] = "GET /index.html HTTP/1.0\r\nHost: localhost\r\n\r\n";
     feed(fd[1], req, strlen(req));
 
@@ -120,7 +120,7 @@ void test_read_request_complete_request_returns_ok_and_fills_buffer(void) {
 
 void test_read_request_request_exactly_fills_buffer_returns_ok(void) {
     /* "ab\r\n\r\n" is 6 bytes; with the NUL terminator it needs exactly 7. */
-    char buf[7];
+    char       buf[7];
     const char req[] = "ab\r\n\r\n";
     feed(fd[1], req, strlen(req));
 
@@ -133,7 +133,7 @@ void test_read_request_request_exactly_fills_buffer_returns_ok(void) {
 void test_read_request_one_byte_too_small_returns_too_long(void) {
     /* Same 6-byte request as above, but the buffer is one byte smaller, so
      * the final byte of the terminator can never be stored. */
-    char buf[6];
+    char       buf[6];
     const char req[] = "ab\r\n\r\n";
     feed(fd[1], req, strlen(req));
 
@@ -166,7 +166,7 @@ void test_read_request_peer_closed_without_data_returns_closed(void) {
 
 void test_read_request_peer_closed_mid_request_returns_closed(void) {
     /* Partial request with no terminator, then EOF. */
-    char buf[64];
+    char       buf[64];
     const char partial[] = "GET / HTTP/1.0\r\nHost: loc";
     feed(fd[1], partial, strlen(partial));
     close(fd[1]);
@@ -181,10 +181,9 @@ void test_read_request_peer_closed_mid_request_returns_closed(void) {
  * EAGAIN/EWOULDBLOCK once the timeout elapses with no data. */
 static void set_recv_timeout_ms(int fd, long ms) {
     struct timeval tv;
-    tv.tv_sec = ms / 1000;
+    tv.tv_sec  = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
-    TEST_ASSERT_EQUAL_INT(0, setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO,
-                                        &tv, sizeof tv));
+    TEST_ASSERT_EQUAL_INT(0, setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv));
 }
 
 void test_read_request_no_data_before_timeout_returns_timeout(void) {
@@ -255,15 +254,14 @@ void test_send_response_unmapped_code_is_unknown(void) {
 /* send_response: wire format */
 
 void test_send_response_writes_exact_header_and_body(void) {
-    char out[512];
-    char body[] = "hello";
-    const char expected[] =
-        "HTTP/1.0 200 OK\r\n"
-        "Content-Type: text/plain\r\n"
-        "Content-Length: 5\r\n"
-        "Connection: close\r\n"
-        "\r\n"
-        "hello";
+    char       out[512];
+    char       body[]     = "hello";
+    const char expected[] = "HTTP/1.0 200 OK\r\n"
+                            "Content-Type: text/plain\r\n"
+                            "Content-Length: 5\r\n"
+                            "Connection: close\r\n"
+                            "\r\n"
+                            "hello";
 
     TEST_ASSERT_EQUAL_INT(SUCCESS, send_response(fd[0], 200, body));
     size_t n = drain(fd[1], out, sizeof out);
