@@ -25,7 +25,6 @@ One row per test. Each ticket's author adds rows as their tests land.
 | `test_<flagName>_boundaries_accepted` | Testing boundaries of each flag whether it be lower and upper int/double boundaries or min/max string length | Every flag is targeted | Boundary values are accepted | PASS |
 | `test_<flagName>_rejected` | Testing multiple values that should be rejected and return a specific error | Every flag is targeted | Error returned (defined in `src/constants.h`) | PASS | 
 | `test_unknown_flag_rejected` | Junk flags are rejected and result in errors returned | `--bogus`, `--bogus 1`, `--threads 4 --bogus` | `MALFORMED_ARGS` | PASS |
-| `test_unknown_flag_rejected` | Missing values on valid flags are rejected as malformed | `--threads`, `--policy`, `--alpha`, `--logpath` | `MALFORMED_ARGS` | PASS | 
 | `test_leftover_positional_args_rejected` | Leftover / extras on command line are rejected | `pool`, `--quiet extra`, `--threads 4 8`, `extra --quiet` | `MALFORMED_ARGS` | PASS | 
 | `test_queue_pop_order` | Items pop in the order they were pushed | Capacity 3; push ids 0, 1, 2 | Pops return 0, 1, 2 | PASS |
 | `test_queue_push_wraparound` | `head` and `tail` wrap past the end of the ring buffer | Capacity 3; 10 items, pushing one after each pop | Pops return 0 to 9 in order | PASS |
