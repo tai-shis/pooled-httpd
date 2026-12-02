@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "queue.h"
 #include "model.h"
+#include "full_policy.h"
 
 typedef struct {
     // server info
@@ -13,6 +14,7 @@ typedef struct {
     size_t       queue_capacity;
     queue_policy policy;
     server_model model;
+    full_policy  full;
 
     // loadgen info
     const char *host;
@@ -34,6 +36,9 @@ typedef struct {
     // logging
     const char *log_path; // NULL for no logfile
     int         quiet;    // 1 for no per-request printout on stderr (0 default)
+
+    // instrumentation
+    int stats_enabled; // 1 to record request stats (default), 0 with --no-stats
 
     // view info (TODO)
     // and others

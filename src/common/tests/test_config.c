@@ -75,6 +75,7 @@ static void assert_defaults(const config *cfg) {
     TEST_ASSERT_EQUAL_UINT((unsigned)64, (unsigned)cfg->queue_capacity);
     TEST_ASSERT_EQUAL_INT(QUEUE_FIFO, cfg->policy);
     TEST_ASSERT_EQUAL_INT(MODEL_POOL, cfg->model);
+    TEST_ASSERT_EQUAL_INT(FULL_BLOCK, cfg->full);
     ASSERT_NEAR(0.5, cfg->alpha);
     ASSERT_NEAR(1.0, cfg->w);
     TEST_ASSERT_EQUAL_UINT(1u, cfg->seed);
@@ -83,6 +84,7 @@ static void assert_defaults(const config *cfg) {
     TEST_ASSERT_NOT_NULL(cfg->log_path);
     TEST_ASSERT_EQUAL_STRING("server.log", cfg->log_path);
     TEST_ASSERT_EQUAL_INT(0, cfg->quiet);
+    TEST_ASSERT_EQUAL_INT(1, cfg->stats_enabled);
 }
 
 /* ------------------------------------------------------------------ */
@@ -126,6 +128,14 @@ void test_policy_flag(void) {
     TEST_ASSERT_EQUAL_INT(QUEUE_FIFO, cfg.policy);
     EXPECT_OK(&cfg, "--policy", "priority");
     TEST_ASSERT_EQUAL_INT(QUEUE_PRIORITY, cfg.policy);
+}
+
+void test_full_flag(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--full", "block");
+    TEST_ASSERT_EQUAL_INT(FULL_BLOCK, cfg.full);
+    EXPECT_OK(&cfg, "--full", "reject");
+    TEST_ASSERT_EQUAL_INT(FULL_REJECT, cfg.full);
 }
 
 void test_threads_flag(void) {
@@ -190,6 +200,12 @@ void test_quiet_flag(void) {
     TEST_ASSERT_EQUAL_INT(1, cfg.quiet);
 }
 
+void test_no_stats_flag(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--no-stats");
+    TEST_ASSERT_EQUAL_INT(0, cfg.stats_enabled);
+}
+
 void test_equals_syntax(void) {
     config cfg;
     EXPECT_OK(&cfg, "--threads=6", "--policy=priority", "--alpha=0.1");
@@ -200,11 +216,12 @@ void test_equals_syntax(void) {
 
 void test_all_flags_together(void) {
     config cfg;
-    EXPECT_OK(&cfg, "--model", "tpr", "--policy", "priority", "--threads", "7", "--capacity", "32",
-              "--port", "5555", "--alpha", "0.9", "--w", "2.5", "--seed", "99", "--receive", "100",
-              "--send", "200", "--logpath", "all.log", "--quiet");
+    EXPECT_OK(&cfg, "--model", "tpr", "--policy", "priority", "--full", "reject", "--threads", "7",
+              "--capacity", "32", "--port", "5555", "--alpha", "0.9", "--w", "2.5", "--seed", "99",
+              "--receive", "100", "--send", "200", "--logpath", "all.log", "--quiet");
     TEST_ASSERT_EQUAL_INT(MODEL_THREAD_PER_REQUEST, cfg.model);
     TEST_ASSERT_EQUAL_INT(QUEUE_PRIORITY, cfg.policy);
+    TEST_ASSERT_EQUAL_INT(FULL_REJECT, cfg.full);
     TEST_ASSERT_EQUAL_INT(7, cfg.num_threads);
     TEST_ASSERT_EQUAL_UINT((unsigned)32, (unsigned)cfg.queue_capacity);
     TEST_ASSERT_EQUAL_INT(5555, cfg.port);
@@ -318,6 +335,13 @@ void test_invalid_policy_rejected(void) {
     EXPECT_ERR(INVALID_QUEUE_TYPE, "--policy", "fifo2");
 }
 
+void test_invalid_full_rejected(void) {
+    EXPECT_ERR(INVALID_FULL_POLICY, "--full", "maybe");
+    EXPECT_ERR(INVALID_FULL_POLICY, "--full", "");
+    EXPECT_ERR(INVALID_FULL_POLICY, "--full", "BLOCK");
+    EXPECT_ERR(INVALID_FULL_POLICY, "--full", "reject2");
+}
+
 void test_threads_out_of_range_rejected(void) {
     EXPECT_ERR(THREAD_NUM_OOB, "--threads", num((long)MIN_THREADS - 1));
     EXPECT_ERR(THREAD_NUM_OOB, "--threads", num((long)MAX_THREADS + 1));
@@ -419,6 +443,7 @@ void test_unknown_flag_rejected(void) {
 void test_missing_value_rejected(void) {
     EXPECT_ERR(MALFORMED_ARGS, "--threads"); /* nothing after the flag */
     EXPECT_ERR(MALFORMED_ARGS, "--policy");
+    EXPECT_ERR(MALFORMED_ARGS, "--full");
     EXPECT_ERR(MALFORMED_ARGS, "--alpha");
     EXPECT_ERR(MALFORMED_ARGS, "--logpath");
 }
@@ -442,6 +467,7 @@ int main(void) {
     /* each flag */
     RUN_TEST(test_model_flag);
     RUN_TEST(test_policy_flag);
+    RUN_TEST(test_full_flag);
     RUN_TEST(test_threads_flag);
     RUN_TEST(test_capacity_flag);
     RUN_TEST(test_port_flag);
@@ -452,6 +478,7 @@ int main(void) {
     RUN_TEST(test_send_timeout_flag);
     RUN_TEST(test_logpath_flag);
     RUN_TEST(test_quiet_flag);
+    RUN_TEST(test_no_stats_flag);
     RUN_TEST(test_equals_syntax);
     RUN_TEST(test_all_flags_together);
     RUN_TEST(test_flag_order_does_not_matter);
@@ -469,6 +496,7 @@ int main(void) {
     /* rejected values */
     RUN_TEST(test_invalid_model_rejected);
     RUN_TEST(test_invalid_policy_rejected);
+    RUN_TEST(test_invalid_full_rejected);
     RUN_TEST(test_threads_out_of_range_rejected);
     RUN_TEST(test_threads_not_a_number_rejected);
     RUN_TEST(test_capacity_rejected);

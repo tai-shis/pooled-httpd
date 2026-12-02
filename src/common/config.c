@@ -61,6 +61,15 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
                 return INVALID_QUEUE_TYPE;
             }
             break;
+        case 'f':
+            if (strcmp(optarg, "block") == 0) {
+                cfg->full = FULL_BLOCK;
+            } else if (strcmp(optarg, "reject") == 0) {
+                cfg->full = FULL_REJECT;
+            } else {
+                return INVALID_FULL_POLICY;
+            }
+            break;
         case 't':
             if (parse_long(optarg, MIN_THREADS, MAX_THREADS, &l_val) == ERROR) {
                 return THREAD_NUM_OOB;
@@ -118,6 +127,9 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
         case 'q':
             cfg->quiet = 1;
             break;
+        case 'N':
+            cfg->stats_enabled = 0;
+            break;
         default:
             // Junk input, invalid flags
             return MALFORMED_ARGS;
@@ -146,6 +158,7 @@ static void set_config_defaults(config *cfg) {
     cfg->queue_capacity = 64;
     cfg->policy         = QUEUE_FIFO;
     cfg->model          = MODEL_POOL;
+    cfg->full           = FULL_BLOCK;
 
     // non-FIFO policy defaults
     cfg->alpha = 0.5;
@@ -159,6 +172,9 @@ static void set_config_defaults(config *cfg) {
     // logging defaults
     cfg->log_path = "server.log";
     cfg->quiet    = 0; // Maybe this should be FALSE constant?
+
+    // instrumentation defaults
+    cfg->stats_enabled = 1;
 }
 
 int config_parse(config *cfg, int argc, char **argv) {
@@ -166,6 +182,7 @@ int config_parse(config *cfg, int argc, char **argv) {
 
     static const struct option options[] = {{"model", required_argument, 0, 'm'},
                                             {"policy", required_argument, 0, 'p'},
+                                            {"full", required_argument, 0, 'f'},
                                             {"threads", required_argument, 0, 't'},
                                             {"capacity", required_argument, 0, 'c'},
                                             {"port", required_argument, 0, 'P'},
@@ -176,6 +193,7 @@ int config_parse(config *cfg, int argc, char **argv) {
                                             {"send", required_argument, 0, 'S'},
                                             {"logpath", required_argument, 0, 'L'},
                                             {"quiet", no_argument, 0, 'q'},
+                                            {"no-stats", no_argument, 0, 'N'},
                                             {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
@@ -188,6 +206,7 @@ void print_config(const config *cfg, FILE *out) {
     fprintf(out, "\tthreads        = %d\n", cfg->num_threads);
     fprintf(out, "\tqueue capacity = %u\n", (unsigned int)cfg->queue_capacity);
     fprintf(out, "\tpolicy         = %s\n", cfg->policy == QUEUE_FIFO ? "FIFO" : "priority");
+    fprintf(out, "\tfull           = %s\n", cfg->full == FULL_BLOCK ? "block" : "reject");
     fprintf(out, "\tmodel          = %s\n",
             cfg->model == MODEL_POOL ? "pool" : "thread-per-request");
     fprintf(out, "\talpha          = %.2f\n", cfg->alpha);
@@ -197,4 +216,5 @@ void print_config(const config *cfg, FILE *out) {
     fprintf(out, "\tsnd_timeout_ms = %d\n", cfg->snd_timeout_ms);
     fprintf(out, "\tlog_path       = %s\n", cfg->log_path ? cfg->log_path : "no log path");
     fprintf(out, "\tquiet          = %d\n", cfg->quiet);
+    fprintf(out, "\tstats          = %s\n", cfg->stats_enabled ? "on" : "off");
 }

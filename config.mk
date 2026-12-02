@@ -15,7 +15,11 @@ else
   $(error Unknown VARIANT '$(VARIANT)' (use release, debug, or tsan))
 endif
 
-CFLAGS := $(BASE_CFLAGS) $(VFLAGS)
+# Unity's TEST_ASSERT_DOUBLE_* macros fail at runtime unless this is defined
+# for both unity.c and the tests.
+UNITY_DEFINES := -DUNITY_INCLUDE_DOUBLE
+
+CFLAGS := $(BASE_CFLAGS) $(VFLAGS) $(UNITY_DEFINES)
 
 # Paths (ROOT must be set by the including Makefile)
 UNITY_DIR   := $(ROOT)/third_party/unity

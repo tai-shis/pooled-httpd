@@ -14,6 +14,9 @@ void post_semaphore(sem_t *sem) {
 }
 
 double get_elapsed_ms(const struct timespec *start, const struct timespec *end) {
-    long elapsed_ns = (end->tv_sec - start->tv_sec) * NS_PER_S + (end->tv_nsec - start->tv_nsec);
-    return elapsed_ns / NS_PER_MS;
+    return get_elapsed_ns(start, end) / NS_PER_MS;
+}
+
+int64_t get_elapsed_ns(const struct timespec *start, const struct timespec *end) {
+    return (int64_t)(end->tv_sec - start->tv_sec) * NS_PER_S + (end->tv_nsec - start->tv_nsec);
 }
