@@ -103,6 +103,10 @@ static char * status_reason(int code) {
 }
 
 int send_response(int fd, int code, char *response) {
+    if (!response) {
+        return ERROR;
+    }
+    
     if (strlen(response) == 0) {
         return ERROR;
     }
