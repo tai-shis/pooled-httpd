@@ -29,6 +29,20 @@ Every function used gets a row in the table below, added by whoever first uses i
 | `pthread_getcpuclockid()` | MT-Safe | |
 | `pthread_setname_np()` | MT-Safe | Linux only. Names longer than 15 characters fail with `ERANGE`. |
 | `getpid()` | No ATTRIBUTES section (system call) | Always succeeds. |
+| `fgets()` | MT-Safe | |
+| `fputs()` | MT-Safe | |
+| `fwrite()` | MT-Safe | |
+| `fflush()` | MT-Safe | |
+| `sscanf()` | MT-Safe locale | Returns how many fields matched, and stops quietly at the first mismatch. |
+| `vsnprintf()` | MT-Safe locale | |
+| `strncmp()` | MT-Safe | |
+| `strlen()` | MT-Safe | |
+| `memset()` | MT-Safe | |
+| `memcpy()` | MT-Safe | |
+| `isspace()` | MT-Safe | |
+| `sigemptyset()` | MT-Safe | |
+| `sigaction()` | No ATTRIBUTES section (system call) | |
+| `ioctl()` | No ATTRIBUTES section (system call) | `TIOCGWINSZ` fails with `ENOTTY` when the file descriptor is not a terminal. |
 
 Signal handlers may only call **async-signal-safe** functions (`man 7 signal-safety`). `printf()`, `malloc()`, and `pthread_mutex_lock()` are not async-signal-safe.
 
