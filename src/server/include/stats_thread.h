@@ -1,13 +1,26 @@
 #ifndef STATS_THREAD_H
 #define STATS_THREAD_H
 
+#include "config.h"
 #include "pool.h"
+#include "queue.h"
+#include "routes.h"
+#include "service_time.h"
 #include "snapshot.h"
 #include "stats.h"
 
 #include <stdint.h>
 
 typedef struct stats_thread stats_thread;
+
+/* what the stats thread reads */
+typedef struct {
+    stats        *server_stats;
+    const pool   *p;
+    queue        *q;
+    service_time *service_times;
+    const config *server_config;
+} stats_sources;
 
 /* snapshot, relative to the one before it */
 typedef struct {
@@ -17,25 +30,45 @@ typedef struct {
 } snapshot_timing;
 
 /**
- * @brief Fills out with the values for one snapshot line.
+ * @brief Fills out with the values for one snap line.
  *
  * @param previous Stats copy from the previous snapshot
  * @param current Stats copy for this snapshot
  * @param timing When this snapshot was taken
- * @param worker_states One letter per worker, NUL-terminated, used as-is for w=
+ * @param queue_count Items in the queue right now
  * @param out The line to fill
  */
 void fill_snapshot_line(const stats_snapshot *previous, const stats_snapshot *current,
-                        const snapshot_timing *timing, const char *worker_states,
-                        snapshot_line *out);
+                        const snapshot_timing *timing, size_t queue_count, snapshot_line *out);
 
 /**
- * @brief Starts the thread that prints one snapshot line to stdout about every 100 ms.
- * @param server_stats The shared stats struct. Not owned.
- * @param p The worker pool, read for worker states. Not owned.
+ * @brief Fills out with the values for one worker line.
+ *
+ * @param id The worker's index
+ * @param info The worker's counters
+ * @param now_ns CLOCK_MONOTONIC time of this snapshot, in nanoseconds
+ * @param out The line to fill
+ */
+void fill_snapshot_worker(int id, const worker_info *info, int64_t now_ns, snapshot_worker *out);
+
+/**
+ * @brief Fills out with the values for one route line.
+ *
+ * @param route The route
+ * @param totals The route's totals from the stats copy
+ * @param tau_seconds The route's current service time estimate
+ * @param out The line to fill
+ */
+void fill_snapshot_route(route_id route, const route_totals *totals, double tau_seconds,
+                         snapshot_route *out);
+
+/**
+ * @brief Starts the thread that prints the config line once, then one snapshot block to
+ * stdout about every 100 ms.
+ * @param sources What to read. Copied, so it can be a local.
  * @return The running thread, or NULL on bad arguments or if it could not be created
  */
-stats_thread *stats_thread_start(stats *server_stats, const pool *p);
+stats_thread *stats_thread_start(const stats_sources *sources);
 
 /**
  * @brief Tells the thread to stop, joins it, and frees it.

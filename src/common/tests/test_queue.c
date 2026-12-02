@@ -244,6 +244,23 @@ void test_queue_pop_order(void) {
     assert_pop_equals(2);
 }
 
+void test_queue_get_count_tracks_push_and_pop(void) {
+    q = initialize_queue(test_policy, 3);
+    TEST_ASSERT_NOT_NULL(q);
+    TEST_ASSERT_EQUAL_size_t(0, queue_get_count(q));
+
+    fill_queue(3);
+    TEST_ASSERT_EQUAL_size_t(3, queue_get_count(q));
+
+    queue_item item;
+    TEST_ASSERT_EQUAL_INT(QUEUE_OK, queue_pop(q, &item, NULL, NULL));
+    TEST_ASSERT_EQUAL_size_t(2, queue_get_count(q));
+}
+
+void test_queue_get_count_null_is_zero(void) {
+    TEST_ASSERT_EQUAL_size_t(0, queue_get_count(NULL));
+}
+
 void test_queue_push_wraparound(void) {
     q = initialize_queue(QUEUE_FIFO, WRAPAROUND_CAP);
     TEST_ASSERT_NOT_NULL(q);
@@ -696,5 +713,7 @@ int main(void) {
     RUN_SHARED_TEST(test_queue_lock_wait_uncontended);
     RUN_SHARED_TEST(test_queue_lock_wait_contended);
     RUN_SHARED_TEST(test_queue_keeps_accept_time);
+    RUN_SHARED_TEST(test_queue_get_count_tracks_push_and_pop);
+    RUN_TEST(test_queue_get_count_null_is_zero);
     return UNITY_END();
 }

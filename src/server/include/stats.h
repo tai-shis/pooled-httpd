@@ -2,6 +2,7 @@
 #define STATS_H
 
 #include "queue.h"
+#include "routes.h"
 
 #include <stdint.h>
 
@@ -9,10 +10,12 @@ typedef struct stats stats;
 
 // measured real time unless specified
 typedef struct {
-    int64_t queue_wait_ns;  /* enqueue -> dequeue */
-    int64_t service_ns;     /* dequeue -> done */
-    int64_t cpu_service_ns; /* service_ns but solely on cpu time */
-    int64_t end_to_end_ns;  /* accept -> done */
+    route_id route;
+    int64_t  queue_wait_ns;       /* time from enqueue -> dequeue */
+    int64_t  service_ns;          /* time from dequeue -> done */
+    int64_t  cpu_service_ns;      /* service_ns but solely on cpu time */
+    int64_t  end_to_end_ns;       /* time from accept -> done */
+    int64_t  prediction_error_ns; /* |service_ns - tau before this request|, 0 with no tau yet */
 } request_sample;
 
 typedef struct {
@@ -21,10 +24,20 @@ typedef struct {
     int64_t  total_service_ns;
     int64_t  total_cpu_service_ns;
     int64_t  total_end_to_end_ns;
-    int64_t  total_lock_wait_ns;     /* total time blocked, contended acquisitions only */
-    uint64_t total_rejected;         /* number of 503s sent by the acceptor on a full queue */
-    uint64_t lock_uncontended_count; /* count of queue mutex acquired on the first try */
-    uint64_t lock_contended_count;   /* count of queue mutex acquisitions that had to block */
+    int64_t  total_prediction_error_ns;
+} route_totals;
+
+typedef struct {
+    route_totals routes[ROUTE_COUNT]; /* per route; requests with an invalid route are left out */
+    uint64_t     requests;
+    int64_t      total_queue_wait_ns;
+    int64_t      total_service_ns;
+    int64_t      total_cpu_service_ns;
+    int64_t      total_end_to_end_ns;
+    int64_t      total_lock_wait_ns;     /* total time blocked, contended acquisitions only */
+    uint64_t     total_rejected;         /* number of 503s sent by the acceptor on a full queue */
+    uint64_t     lock_uncontended_count; /* count of queue mutex acquired on the first try */
+    uint64_t     lock_contended_count;   /* count of queue mutex acquisitions that had to block */
 } stats_snapshot;
 
 /**
