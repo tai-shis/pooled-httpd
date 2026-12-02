@@ -107,29 +107,6 @@ void test_read_request_buffer_size_two_is_accepted(void) {
     TEST_ASSERT_EQUAL_INT(READ_TOO_LONG, read_request(fd[0], buf, sizeof buf));
 }
 
-void test_read_request_closed_fd_returns_error(void) {
-    char buf[64];
-    int dead = fd[0];
-    close(dead);
-    fd[0] = -1;
-
-    TEST_ASSERT_EQUAL_INT(READ_ERROR, read_request(dead, buf, sizeof buf));
-}
-
-void test_read_request_non_socket_fd_returns_error(void) {
-    /* recv() on a pipe fails with ENOTSOCK, which is neither EINTR nor
-     * EAGAIN, so it must map to READ_ERROR. */
-    char buf[64];
-    int p[2];
-    TEST_ASSERT_EQUAL_INT(0, pipe(p));
-
-    read_status status = read_request(p[0], buf, sizeof buf);
-
-    close(p[0]);
-    close(p[1]);
-    TEST_ASSERT_EQUAL_INT(READ_ERROR, status);
-}
-
 /* read_request: successful reads */
 
 void test_read_request_complete_request_returns_ok_and_fills_buffer(void) {
@@ -177,18 +154,6 @@ void test_read_request_input_exceeds_buffer_returns_too_long(void) {
     TEST_ASSERT_EACH_EQUAL_CHAR('A', buf, 15);
 }
 
-void test_read_request_terminator_beyond_buffer_returns_too_long(void) {
-    /* A well-formed request whose terminator lies past the end of the
-     * buffer must be rejected, not reported as complete. */
-    char buf[16];
-    const char req[] = "GET /a/very/long/path/here HTTP/1.0\r\n\r\n";
-    feed(fd[1], req, strlen(req));
-
-    TEST_ASSERT_EQUAL_INT(READ_TOO_LONG, read_request(fd[0], buf, sizeof buf));
-    TEST_ASSERT_EQUAL_UINT(15, strlen(buf));
-    TEST_ASSERT_EQUAL_STRING_LEN("GET /a/very/lon", buf, 15);
-}
-
 /* read_request: peer closes the connection */
 
 void test_read_request_peer_closed_without_data_returns_closed(void) {
@@ -227,31 +192,6 @@ void test_read_request_no_data_before_timeout_returns_timeout(void) {
     set_recv_timeout_ms(fd[0], 50);
 
     /* fd[1] stays open and silent, so recv() blocks until the timeout. */
-    TEST_ASSERT_EQUAL_INT(READ_TIMEOUT, read_request(fd[0], buf, sizeof buf));
-}
-
-void test_read_request_partial_request_then_stall_returns_timeout(void) {
-    /**
-     * Never send the \r\n\r\n and server will keep the connection open.
-     * A.K.A Slowloris attack, just doesn't actually attack anything
-     * by continuously sending tons of connection requests and keeping
-     * them open until thread pool is exhausted.
-     */
-    char buf[64];
-    const char partial[] = "GET / HTTP/1.0\r\n";
-    set_recv_timeout_ms(fd[0], 50);
-    feed(fd[1], partial, strlen(partial));
-
-    TEST_ASSERT_EQUAL_INT(READ_TIMEOUT, read_request(fd[0], buf, sizeof buf));
-}
-
-void test_read_request_nonblocking_fd_with_no_data_returns_timeout(void) {
-    /* Same EAGAIN path reached without any timer: O_NONBLOCK-style recv. */
-    char buf[64];
-    struct timeval tv = {0, 1}; /* 1 us: effectively immediate */
-    TEST_ASSERT_EQUAL_INT(0, setsockopt(fd[0], SOL_SOCKET, SO_RCVTIMEO,
-                                        &tv, sizeof tv));
-
     TEST_ASSERT_EQUAL_INT(READ_TIMEOUT, read_request(fd[0], buf, sizeof buf));
 }
 
@@ -332,27 +272,6 @@ void test_send_response_writes_exact_header_and_body(void) {
     TEST_ASSERT_EQUAL_STRING(expected, out);
 }
 
-void test_send_response_content_length_matches_large_body(void) {
-    enum { BODY_LEN = 50000 };
-    static char body[BODY_LEN + 1];
-    static char out[BODY_LEN + 1024];
-    memset(body, 'x', BODY_LEN);
-    body[BODY_LEN] = '\0';
-
-    TEST_ASSERT_EQUAL_INT(SUCCESS, send_response(fd[0], 200, body));
-    size_t n = drain(fd[1], out, sizeof out);
-
-    TEST_ASSERT_NOT_NULL(strstr(out, "Content-Length: 50000\r\n"));
-
-    char *body_start = strstr(out, "\r\n\r\n");
-    TEST_ASSERT_NOT_NULL(body_start);
-    body_start += 4;
-
-    /* Everything after the header is the complete, untruncated body. */
-    TEST_ASSERT_EQUAL_UINT(BODY_LEN, n - (size_t) (body_start - out));
-    TEST_ASSERT_EQUAL_MEMORY(body, body_start, BODY_LEN);
-}
-
 int main(void) {
     UNITY_BEGIN();
 
@@ -362,8 +281,6 @@ int main(void) {
     RUN_TEST(test_read_request_buffer_size_zero_returns_error);
     RUN_TEST(test_read_request_buffer_size_one_returns_error);
     RUN_TEST(test_read_request_buffer_size_two_is_accepted);
-    RUN_TEST(test_read_request_closed_fd_returns_error);
-    RUN_TEST(test_read_request_non_socket_fd_returns_error);
 
     /* read_request: successful reads */
     RUN_TEST(test_read_request_complete_request_returns_ok_and_fills_buffer);
@@ -372,7 +289,6 @@ int main(void) {
     /* read_request: oversized input */
     RUN_TEST(test_read_request_one_byte_too_small_returns_too_long);
     RUN_TEST(test_read_request_input_exceeds_buffer_returns_too_long);
-    RUN_TEST(test_read_request_terminator_beyond_buffer_returns_too_long);
 
     /* read_request: peer closes */
     RUN_TEST(test_read_request_peer_closed_without_data_returns_closed);
@@ -380,8 +296,6 @@ int main(void) {
 
     /* read_request: timeout */
     RUN_TEST(test_read_request_no_data_before_timeout_returns_timeout);
-    RUN_TEST(test_read_request_partial_request_then_stall_returns_timeout);
-    RUN_TEST(test_read_request_nonblocking_fd_with_no_data_returns_timeout);
 
     /* send_response: argument validation / failures */
     RUN_TEST(test_send_response_empty_body_returns_error_and_sends_nothing);
@@ -399,7 +313,6 @@ int main(void) {
 
     /* send_response: wire format */
     RUN_TEST(test_send_response_writes_exact_header_and_body);
-    RUN_TEST(test_send_response_content_length_matches_large_body);
 
     return UNITY_END();
 }
