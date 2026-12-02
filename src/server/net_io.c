@@ -39,7 +39,7 @@ int send_all(int fd, const void *data, size_t length) {
     return 0;
 }
 
-void send_response(int fd, int status, const char *reason, const char *body) {
+void send_plain_response(int fd, int status, const char *reason, const char *body) {
     char   header[256];
     size_t body_length   = strlen(body);
     int    header_length = snprintf(header, sizeof header,

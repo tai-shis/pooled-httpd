@@ -145,11 +145,11 @@ static void serve(worker *self, queue_item item, unsigned *seed) {
 
         self->state = WORKER_BLOCKED;
         read_request(item.fd);
-        send_response(item.fd, 200, "OK", "ok\n");
+        send_plain_response(item.fd, 200, "OK", "ok\n");
     } else {
         self->state = WORKER_BLOCKED;
         read_request(item.fd);
-        send_response(item.fd, 404, "Not Found", "not found\n");
+        send_plain_response(item.fd, 404, "Not Found", "not found\n");
     }
     self->state = WORKER_RUNNING;
 

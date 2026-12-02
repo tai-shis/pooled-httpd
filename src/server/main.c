@@ -50,7 +50,7 @@ static queue_status push_connection(const acceptor_context *acceptor, queue_item
 
 static void reject_connection(int fd, int send_timeout_ms) {
     set_send_timeout(fd, send_timeout_ms);
-    send_response(fd, 503, "Service Unavailable", "service unavailable\n");
+    send_plain_response(fd, 503, "Service Unavailable", "service unavailable\n");
     close(fd);
 }
 

@@ -21,6 +21,6 @@ int set_receive_timeout(int fd, int ms);
 
 /* Send a complete plain-text HTTP/1.1 response with `Connection: close`.
  * Stops early if the client has gone away. Does not close the fd. */
-void send_response(int fd, int status, const char *reason, const char *body);
+void send_plain_response(int fd, int status, const char *reason, const char *body);
 
 #endif
