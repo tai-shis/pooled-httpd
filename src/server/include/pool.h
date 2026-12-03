@@ -8,16 +8,10 @@
 
 #include <stdint.h>
 
-typedef struct pool pool; /* opaque: thread ids and shared context live in pool.c */
+typedef struct pool pool;
 
 /* Start `worker_count` threads. Each one loops on queue_pop until the queue
- * reports QUEUE_SHUTDOWN. Also sets SIGPIPE to SIG_IGN (process-wide).
- *
- * receive_timeout_ms and send_timeout_ms are applied as SO_RCVTIMEO and
- * SO_SNDTIMEO on every client fd.
- *
- * Every worker records its queue lock wait and each finished request into
- * `server_stats`. Pass NULL when stats are off (--no-stats).
+ * reports QUEUE_SHUTDOWN.
  *
  * The pool does NOT own `q`, `service_times`, or `server_stats`: the caller
  * creates them before pool_start() and destroys them after pool_stop().

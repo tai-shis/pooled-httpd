@@ -1,19 +1,15 @@
 #include "pool.h"
 #include "commonlib.h"
-#include "net_io.h"
-#include "request_log.h"
-#include "routes.h"
-#include "serverlib.h"
 #include "constants.h"
-#include <errno.h>
+#include "routes.h"
+#include "serve.h"
+#include "serverlib.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -45,131 +41,12 @@ struct pool {
     int           send_timeout_ms;
 };
 
-/* recorded times for a request */
-typedef struct {
-    struct timespec dequeue;     /* CLOCK_MONOTONIC */
-    struct timespec done;        /* CLOCK_MONOTONIC */
-    struct timespec dequeue_cpu; /* CLOCK_THREAD_CPUTIME_ID, only read when stats are on */
-    struct timespec done_cpu;    /* CLOCK_THREAD_CPUTIME_ID, only read when stats are on */
-} request_times;
-
-// helper functions
-
-static void read_clocks(struct timespec *wall, struct timespec *cpu, bool read_cpu) {
-    clock_gettime(CLOCK_MONOTONIC, wall);
-    if (read_cpu) {
-        clock_gettime(CLOCK_THREAD_CPUTIME_ID, cpu);
-    }
-}
-
-static void record_request(stats *server_stats, const queue_item *item, const request_times *times,
-                           int64_t prediction_error_ns) {
-    if (!server_stats) {
-        return;
-    }
-
-    request_sample sample = {
-        .route               = item->route,
-        .queue_wait_ns       = get_elapsed_ns(&item->enqueue_time, &times->dequeue),
-        .service_ns          = get_elapsed_ns(&times->dequeue, &times->done),
-        .cpu_service_ns      = get_elapsed_ns(&times->dequeue_cpu, &times->done_cpu),
-        .end_to_end_ns       = get_elapsed_ns(&item->accept_time, &times->done),
-        .prediction_error_ns = prediction_error_ns,
-    };
-    stats_record_request(server_stats, &sample);
-}
-
-/* |service time - tau|, read before tau takes this request into account */
-static int64_t get_prediction_error_ns(service_time *service_times, route_id route,
-                                       int64_t service_ns) {
-    double tau_seconds = service_time_get(service_times, route);
-    if (tau_seconds <= 0.0) {
-        return 0; // no samples yet, so nothing was predicted
-    }
-
-    int64_t error_ns = service_ns - (int64_t)(tau_seconds * NS_PER_S);
-    return error_ns < 0 ? -error_ns : error_ns;
-}
-
 static void record_worker_lock_wait(worker *self, const queue_lock_wait *lock_wait) {
     if (!lock_wait || !lock_wait->contended) {
         return;
     }
     atomic_fetch_add(&self->contended, 1);
     atomic_fetch_add(&self->lock_wait_ns, lock_wait->wait_ns);
-}
-
-/* Read until the end of the request headers (a blank line), so the request
- * is fully consumed before we reply and close. Gives up on client close,
- * error, or receive timeout. */
-static void read_request(int fd) {
-    char   buffer[2048];
-    size_t length = 0;
-
-    while (length < sizeof buffer - 1) {
-        ssize_t bytes_received = recv(fd, buffer + length, sizeof buffer - 1 - length, 0);
-        if (bytes_received < 0 && errno == EINTR) {
-            continue;
-        }
-        if (bytes_received <= 0) {
-            return;
-        }
-        length += (size_t)bytes_received;
-        buffer[length] = '\0';
-        if (strstr(buffer, "\r\n\r\n")) {
-            return;
-        }
-    }
-}
-
-/* Handle one request. Always closes item.fd. */
-static void serve(worker *self, queue_item item, unsigned *seed) {
-    pool         *p         = self->p;
-    bool          measuring = p->server_stats != NULL;
-    request_times times     = {0};
-    read_clocks(&times.dequeue, &times.dequeue_cpu, measuring);
-
-    if (measuring) {
-        atomic_store(&self->serve_start_ns, timespec_to_ns(&times.dequeue));
-        atomic_store(&self->route, item.route);
-    }
-
-    set_send_timeout(item.fd, p->send_timeout_ms);
-    set_receive_timeout(item.fd, p->receive_timeout_ms);
-
-    const route_info *info = route_get(item.route);
-
-    if (info) {
-        self->state = info->kind == ROUTE_KIND_SLEEP ? WORKER_BLOCKED : WORKER_RUNNING;
-        service_route(item.route, seed);
-
-        self->state = WORKER_BLOCKED;
-        read_request(item.fd);
-        send_plain_response(item.fd, 200, "OK", "ok\n");
-    } else {
-        self->state = WORKER_BLOCKED;
-        read_request(item.fd);
-        send_plain_response(item.fd, 404, "Not Found", "not found\n");
-    }
-    self->state = WORKER_RUNNING;
-
-    close(item.fd); /* always, even if the send failed */
-
-    read_clocks(&times.done, &times.done_cpu, measuring);
-
-    int64_t service_ns          = get_elapsed_ns(&times.dequeue, &times.done);
-    int64_t prediction_error_ns = 0;
-    if (info) {
-        prediction_error_ns = get_prediction_error_ns(p->service_times, item.route, service_ns);
-        service_time_update(p->service_times, item.route, (double)service_ns / NS_PER_S);
-    }
-    record_request(p->server_stats, &item, &times, prediction_error_ns);
-
-    if (measuring) {
-        atomic_fetch_add(&self->busy_ns, service_ns);
-        atomic_fetch_add(&self->requests, 1);
-        atomic_store(&self->route, ROUTE_UNKNOWN);
-    }
 }
 
 static void *worker_main(void *arg) {
@@ -180,6 +57,17 @@ static void *worker_main(void *arg) {
     queue_lock_wait  lock_wait;
     queue_lock_wait *lock_wait_out = p->server_stats ? &lock_wait : NULL;
     char             name[WORKER_NAME_MAX];
+
+    serve_context context = {
+        .service_times      = p->service_times,
+        .server_stats       = p->server_stats,
+        .receive_timeout_ms = p->receive_timeout_ms,
+        .send_timeout_ms    = p->send_timeout_ms,
+    };
+    serve_probe probe = {
+        .state          = &self->state,
+        .serve_start_ns = p->server_stats ? &self->serve_start_ns : NULL,
+    };
 
     snprintf(name, sizeof name, "worker-%d", self->id);
     set_thread_name(name);
@@ -192,7 +80,16 @@ static void *worker_main(void *arg) {
         self->state = WORKER_RUNNING;
         stats_record_lock_wait(p->server_stats, lock_wait_out);
         record_worker_lock_wait(self, lock_wait_out);
-        serve(self, item, &seed);
+
+        if (p->server_stats) {
+            atomic_store(&self->route, item.route);
+        }
+        int64_t service_ns = serve_request(&context, &item, &seed, &probe);
+        if (p->server_stats) {
+            atomic_fetch_add(&self->busy_ns, service_ns);
+            atomic_fetch_add(&self->requests, 1);
+            atomic_store(&self->route, ROUTE_UNKNOWN);
+        }
     }
 }
 

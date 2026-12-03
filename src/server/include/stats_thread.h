@@ -16,8 +16,8 @@ typedef struct stats_thread stats_thread;
 /* what the stats thread reads */
 typedef struct {
     stats        *server_stats;
-    const pool   *p;
-    queue        *q;
+    const pool   *p; /* NULL in thread-per-request mode */
+    queue        *q; /* NULL in thread-per-request mode */
     service_time *service_times;
     const config *server_config;
 } stats_sources;
@@ -65,6 +65,9 @@ void fill_snapshot_route(route_id route, const route_totals *totals, double tau_
 /**
  * @brief Starts the thread that prints the config line once, then one snapshot block to
  * stdout about every 100 ms.
+ *
+ * p and q may be NULL in thread-per-request mode: the block then has no worker lines and
+ * always reports q=0.
  * @param sources What to read. Copied, so it can be a local.
  * @return The running thread, or NULL on bad arguments or if it could not be created
  */

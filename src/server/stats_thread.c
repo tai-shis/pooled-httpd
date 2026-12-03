@@ -195,8 +195,7 @@ static int create_thread_without_shutdown_signals(stats_thread *self) {
 }
 
 stats_thread *stats_thread_start(const stats_sources *sources) {
-    if (!sources || !sources->server_stats || !sources->p || !sources->q ||
-        !sources->service_times || !sources->server_config) {
+    if (!sources || !sources->server_stats || !sources->service_times || !sources->server_config) {
         return NULL;
     }
 
