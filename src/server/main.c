@@ -12,6 +12,7 @@
 #include "pool.h"
 #include "queue.h"
 #include "routes.h"
+#include "serve.h"
 #include "service_time.h"
 #include "stats.h"
 #include "stats_thread.h"
@@ -19,6 +20,11 @@
 #define LISTEN_BACKLOG 128
 
 static volatile sig_atomic_t g_stop = 0;
+
+static void on_signal(int signal_number) {
+    (void)signal_number;
+    g_stop = 1;
+}
 
 typedef struct {
     queue        *q;
@@ -28,11 +34,6 @@ typedef struct {
     double        w;
     int           send_timeout_ms;
 } acceptor_context;
-
-static void on_signal(int signal_number) {
-    (void)signal_number;
-    g_stop = 1;
-}
 
 /* w * tau[route] in nanoseconds. Only the priority queue reads it. */
 static int64_t get_cost_ns(const acceptor_context *acceptor, route_id route) {
@@ -46,12 +47,6 @@ static queue_status push_connection(const acceptor_context *acceptor, queue_item
         return queue_try_push(acceptor->q, item, lock_wait);
     }
     return queue_push(acceptor->q, item, lock_wait);
-}
-
-static void reject_connection(int fd, int send_timeout_ms) {
-    set_send_timeout(fd, send_timeout_ms);
-    send_plain_response(fd, 503, "Service Unavailable", "service unavailable\n");
-    close(fd);
 }
 
 /* Runs in the acceptor thread for every accepted connection. */
