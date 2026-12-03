@@ -16,6 +16,7 @@
 #include "service_time.h"
 #include "stats.h"
 #include "stats_thread.h"
+#include "tpr.h"
 
 #define LISTEN_BACKLOG 128
 
@@ -27,7 +28,8 @@ static void on_signal(int signal_number) {
 }
 
 typedef struct {
-    queue        *q;
+    queue        *q;       /* NULL in thread-per-request mode */
+    tpr          *threads; /* NULL in pool mode */
     service_time *service_times;
     stats        *server_stats; /* NULL when stats are off */
     full_policy   full;
@@ -41,6 +43,11 @@ static int64_t get_cost_ns(const acceptor_context *acceptor, route_id route) {
     return (int64_t)(acceptor->w * tau_seconds * NS_PER_S);
 }
 
+static void reject_accepted_connection(const acceptor_context *acceptor, int fd) {
+    stats_record_rejection(acceptor->server_stats);
+    reject_connection(fd, acceptor->send_timeout_ms);
+}
+
 static queue_status push_connection(const acceptor_context *acceptor, queue_item item,
                                     queue_lock_wait *lock_wait) {
     if (acceptor->full == FULL_REJECT) {
@@ -49,14 +56,13 @@ static queue_status push_connection(const acceptor_context *acceptor, queue_item
     return queue_push(acceptor->q, item, lock_wait);
 }
 
-/* Runs in the acceptor thread for every accepted connection. */
-static void enqueue_connection(int fd, void *ctx) {
-    const acceptor_context *acceptor = ctx;
-    route_id                route    = ROUTE_FAST; /* placeholder until the request is parsed */
-    queue_item              item     = {
-                         .fd      = fd,
-                         .route   = route,
-                         .cost_ns = get_cost_ns(acceptor, route),
+/* Pool model: the acceptor hands the connection to a worker through the queue. */
+static void enqueue_connection(const acceptor_context *acceptor, int fd) {
+    route_id   route = ROUTE_FAST; /* placeholder until the request is parsed */
+    queue_item item  = {
+        .fd      = fd,
+        .route   = route,
+        .cost_ns = get_cost_ns(acceptor, route),
     };
     clock_gettime(CLOCK_MONOTONIC, &item.accept_time);
 
@@ -69,11 +75,28 @@ static void enqueue_connection(int fd, void *ctx) {
         return;
     }
     if (status == QUEUE_FULL) {
-        stats_record_rejection(acceptor->server_stats);
-        reject_connection(fd, acceptor->send_timeout_ms);
+        reject_accepted_connection(acceptor, fd);
         return;
     }
     close(fd); /* shutting down */
+}
+
+/* Thread-per-request model: the acceptor starts a detached thread for the connection. */
+static void spawn_connection(const acceptor_context *acceptor, int fd) {
+    if (tpr_dispatch(acceptor->threads, fd) == TPR_FAILED) {
+        /* No thread could be created, for example at the process's thread limit (EAGAIN) */
+        reject_accepted_connection(acceptor, fd);
+    }
+}
+
+/* Runs in the acceptor thread for every accepted connection. */
+static void handle_connection(int fd, void *ctx) {
+    const acceptor_context *acceptor = ctx;
+    if (acceptor->threads) {
+        spawn_connection(acceptor, fd);
+    } else {
+        enqueue_connection(acceptor, fd);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -97,6 +120,7 @@ int main(int argc, char **argv) {
     stats           *server_stats  = NULL;
     queue           *q             = NULL;
     pool            *p             = NULL;
+    tpr             *threads       = NULL;
     stats_thread    *snapshots     = NULL;
     acceptor_context acceptor      = {0};
 
@@ -112,23 +136,38 @@ int main(int argc, char **argv) {
         }
     }
 
-    q = initialize_queue(server_config.policy, server_config.queue_capacity);
-    if (!q) {
-        goto cleanup;
-    }
+    serve_context serve = {
+        .service_times      = service_times,
+        .server_stats       = server_stats,
+        .receive_timeout_ms = server_config.rcv_timeout_ms,
+        .send_timeout_ms    = server_config.snd_timeout_ms,
+    };
 
-    /* workers first, so they're ready */
-    p = pool_start(server_config.num_threads, q, service_times, server_stats,
-                   server_config.rcv_timeout_ms, server_config.snd_timeout_ms);
-    if (!p) {
-        goto cleanup;
+    if (server_config.model == MODEL_THREAD_PER_REQUEST) {
+        /* One thread per connection: there is no queue to fill and no pool to start */
+        threads = tpr_start(&serve);
+        if (!threads) {
+            goto cleanup;
+        }
+    } else {
+        q = initialize_queue(server_config.policy, server_config.queue_capacity);
+        if (!q) {
+            goto cleanup;
+        }
+
+        /* workers first, so they're ready */
+        p = pool_start(server_config.num_threads, q, service_times, server_stats,
+                       server_config.rcv_timeout_ms, server_config.snd_timeout_ms);
+        if (!p) {
+            goto cleanup;
+        }
     }
 
     if (server_stats) {
         stats_sources sources = {
             .server_stats  = server_stats,
-            .p             = p,
-            .q             = q,
+            .p             = p, /* NULL in thread-per-request mode: no worker lines */
+            .q             = q, /* NULL in thread-per-request mode: q=0 */
             .service_times = service_times,
             .server_config = &server_config,
         };
@@ -145,13 +184,14 @@ int main(int argc, char **argv) {
 
     acceptor = (acceptor_context){
         .q               = q,
+        .threads         = threads,
         .service_times   = service_times,
         .server_stats    = server_stats,
         .full            = server_config.full,
         .w               = server_config.w,
         .send_timeout_ms = server_config.snd_timeout_ms,
     };
-    exit_code = accept_loop(listen_fd, &g_stop, enqueue_connection, &acceptor) == 0 ? 0 : 1;
+    exit_code = accept_loop(listen_fd, &g_stop, handle_connection, &acceptor) == 0 ? 0 : 1;
 
 cleanup:
     if (listen_fd >= 0) {
@@ -159,6 +199,7 @@ cleanup:
     }
     stats_thread_stop(snapshots); /* before pool_stop: it reads worker states */
     pool_stop(p);                 /* calls shutdown_queue, joins workers */
+    tpr_stop(threads);            /* waits until no request thread is still recording */
     free_queue(q);                /* NULL q guarded in free_queue */
     service_time_destroy(service_times);
     free_stats(server_stats); /* after pool_stop: no worker can still record */
