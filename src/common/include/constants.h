@@ -20,6 +20,7 @@
 #define MAX_QUEUE 256
 #define PATH_MAX 4096
 #define MAX_WAIT 60000
+#define MAX_CONNECTIONS 16
 
 // ERRORS
 #define INVALID_MODEL_TYPE -2 // config.c - MOdel type is invalid
