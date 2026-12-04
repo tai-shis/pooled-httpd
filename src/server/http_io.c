@@ -46,22 +46,11 @@ read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
     return READ_TOO_LONG;
 }
 
-/**
- * @brief Sends response to a socket using the fd provided.
- * 
- * @param fd file descriptor of the HTTP socket to read from
- * 
- * @param response C string containing the response to send
- * 
- * @param len length of the response 
- * 
- * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
- */
-static int send_all(int fd, const char *response, size_t len) {
+int send_all(int fd, const char *data, size_t len) {
 
-    // send bytes until all of response is sent
+    // send bytes until all of data is sent
     while (len > 0) {
-        ssize_t bytes_sent = send(fd, response, len, MSG_NOSIGNAL);
+        ssize_t bytes_sent = send(fd, data, len, MSG_NOSIGNAL);
         if (bytes_sent == ERROR) {
             if (errno == EINTR) {
                 continue; // got blocked
@@ -69,7 +58,7 @@ static int send_all(int fd, const char *response, size_t len) {
             return ERROR;
         }
 
-        response += bytes_sent;
+        data += bytes_sent;
         len -= (size_t)bytes_sent;
     }
 

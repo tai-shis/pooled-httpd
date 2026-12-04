@@ -27,6 +27,19 @@ typedef enum {
 read_status read_request(int fd, char *request, size_t max_size);
 
 /**
+ * @brief Sends data to a socket using the fd provided.
+ * 
+ * @param fd file descriptor of the HTTP socket to read from
+ * 
+ * @param response C string containing the data to send
+ * 
+ * @param len length of the data 
+ * 
+ * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
+ */
+int send_all(int fd, const char *data, size_t len);
+
+/**
  * @brief Sends the response to the fd (socket file descriptor) 
  * 
  * @param fd file descriptor of the HTTP socket to print response to

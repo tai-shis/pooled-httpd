@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "include/http_io.h"
 #include "include/workers.h"
 #include "src/common/include/constants.h"
 #include "src/common/include/request_log.h"

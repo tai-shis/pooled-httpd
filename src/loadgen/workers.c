@@ -9,42 +9,11 @@
 #include "src/common/include/constants.h"
 #include "src/common/include/commonlib.h"
 #include "include/route_mix.h"
+#include "src/server/include/http_io.h"
 
 #define REQUEST_MAX 128
 #define CLIENT_TIMEOUT_SEC 30
 #define HEADER_MAX 64
-
-/**
- * @brief Sends response to a socket using the fd provided.
- * 
- * @param fd file descriptor of the HTTP socket to read from
- * 
- * @param response C string containing the response to send
- * 
- * @param len length of the response 
- * 
- * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
- * 
- * NOTE: This function is copied from http_io.c.
- */
-static int send_all(int fd, const char *response, size_t len) {
-
-    // send bytes until all of response is sent
-    while (len > 0) {
-        ssize_t bytes_sent = send(fd, response, len, MSG_NOSIGNAL);
-        if (bytes_sent == ERROR) {
-            if (errno == EINTR) {
-                continue; // got blocked
-            }
-            return ERROR;
-        }
-
-        response += bytes_sent;
-        len -= (size_t)bytes_sent;
-    }
-
-    return SUCCESS;
-}
 
 /**
  * @brief Helper for worker_run handler. Gets the path of the route,
