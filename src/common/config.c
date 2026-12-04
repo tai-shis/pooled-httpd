@@ -118,6 +118,8 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
         case 'q':
             cfg->quiet = 1;
             break;
+        case 'C': // this is only for load generator 
+            cfg->connections = (int)l_val;
         default:
             // Junk input, invalid flags
             return MALFORMED_ARGS;
@@ -176,6 +178,7 @@ int config_parse(config *cfg, int argc, char **argv) {
                                             {"send", required_argument, 0, 'S'},
                                             {"logpath", required_argument, 0, 'L'},
                                             {"quiet", no_argument, 0, 'q'},
+                                            {"connections", optional_argument, 0, 'C'},
                                             {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
