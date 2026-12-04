@@ -70,7 +70,7 @@ static int send_all(int fd, const char *response, size_t len) {
         }
 
         response += bytes_sent;
-        len -= (int)bytes_sent;
+        len -= (size_t)bytes_sent;
     }
 
     return SUCCESS;
@@ -118,11 +118,11 @@ int send_response(int fd, int code, char *response) {
     if (strcmp(reason_str, "Unknown") == 0) {
         head_len = snprintf(header,
                             sizeof(header),
-                            "HTTP/1.0 %s\r\n"
+                            "HTTP/1.0 %d %s\r\n"
                             "Content-Type: text/plain\r\n"
                             "Content-Length: %zu\r\n"
                             "Connection: close\r\n\r\n",
-                            status_reason(code), resp_len);
+                            code, status_reason(code), resp_len);
     } else {
         head_len = snprintf(header,
                             sizeof(header),
