@@ -104,9 +104,19 @@ One row per test. Each ticket's author adds rows as their tests land.
 | `test_send_response_code_503_is_service_unavailable` | Status line for code 503 | Code `503` | Status line `HTTP/1.0 503 Service Unavailable\r\n` | PASS |
 | `test_send_response_unmapped_code_is_unknown` | A code with no mapping falls back to `Unknown` | Code `418` | Status line `HTTP/1.0 Unknown\r\n` | PASS |
 | `test_send_response_writes_exact_header_and_body` | The full response on the wire has the right headers, `Content-Length`, and body | Code `200`, body `"hello"` | `SUCCESS`; peer receives exactly `HTTP/1.0 200 OK`, `Content-Type: text/plain`, `Content-Length: 5`, `Connection: close`, blank line, `hello` (CRLF line endings) | PASS |
+| `test_every_route_returns_200` | Every route is served end to end over a real socket | `GET <path> HTTP/1.1` for each path from `route_get(0)` to `route_get(ROUTE_COUNT - 1)` | `200` for all 5 routes | PASS |
+| `test_unknown_path_returns_404` | A path that is not a route is answered with 404 | `GET /nope HTTP/1.1` | `404` | PASS |
+| `test_wrong_method_returns_405` | A method other than `GET` is answered with 405 | `POST /fast HTTP/1.1` | `405` | PASS |
+| `test_malformed_request_returns_400` | A request line that does not parse is answered with 400 | `garbage` | `400` | PASS |
+| `test_oversized_request_returns_400` | A request larger than `REQUEST_BUFFER_SIZE` is answered with 400, and the client receives it before the server closes | `GET /` followed by a 3,000-character path | `400`, and the connection closes without a reset | PASS |
+| `test_silent_client_returns_408` | A client that connects and sends nothing is answered with 408 once the receive timeout runs out | Server started with `--receive 300`; connect and send nothing | `408`, between 300ms and 2s after connecting | PASS |
+| `test_more_requests_than_workers_all_complete` | More concurrent requests than workers are all served; the threads only record, and the main thread checks after joining | Server started with `--threads 2`; 16 client threads each send `GET /api HTTP/1.1` | All 16 get `200` | PASS |
+| `test_server_exits_cleanly` | The server shuts down cleanly on `SIGTERM`. Under `make test-tsan` this is the race check: the server runs with `TSAN_OPTIONS=exitcode=66`, so a reported race makes it exit with 66 | `SIGTERM` after the other tests | Exit status `0` | PASS |
 
 `log_request()` also returns `ERROR` when `snprintf` truncates the line. That case has no test: even `DBL_MAX` printed with `%.3f` fits well inside `MAX_LOG_BUFFER`, so it cannot be reached through the public function. The check stays as a safety net.
 
 The queue tests from `test_queue_push_blocks_when_full` to `test_queue_spmc_try_push` run once with the FIFO policy and once with the priority policy, and the output names each run `(fifo)` or `(priority)`. These tests do not set a cost, so the priority queue serves their items in push order and the same expected output applies to both policies. `test_queue_pop_order`, `test_queue_push_wraparound`, and `test_initialize_queue_rejects_invalid` run with FIFO only: the first two test the ring buffer, and argument checks do not depend on the policy.
 
 `test_priority_ties_pop_in_push_order` calls `insert_item_priority()` and `remove_item_priority()` directly, because `queue_push()` gives each item a different `enqueue_time` and so cannot make two priorities equal. The priority tests use costs 1s apart, so the few microseconds between pushes cannot change the order.
+
+The integration tests (`src/server/tests/test_integration.c`) take the server binary path as their first argument, so `make test` runs them against the release build and `make test-tsan` against the TSan build. Each test runs twice: once against a server started with `--policy fifo`, and once with `--policy priority`. The server listens on port 8080, so the tests stop with an error if something is already listening there.

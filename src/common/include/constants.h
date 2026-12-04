@@ -49,6 +49,7 @@
 
 // HTTP REQUESTS
 #define REQUEST_BUFFER_SIZE 2048
+#define UNREAD_DRAIN_SIZE 512 // chunk size for discarding unread request bytes before close
 
 // HTTP STATUS CODES
 #define HTTP_OK 200

@@ -12,8 +12,6 @@
 #include <unistd.h>
 #include <sys/socket.h>
 
-#define REJECT_DRAIN_SIZE 512
-
 /* recorded times for a request */
 typedef struct {
     struct timespec dequeue;     /* CLOCK_MONOTONIC */
@@ -131,6 +129,17 @@ static void send_status_response(int fd, int status_code) {
     }
 }
 
+/* Closing with request bytes still unread makes the kernel reset the connection, and the client
+ * can lose the response. Discard what has already arrived, without waiting for the rest, then 
+ * close. */
+static void close_connection(int fd) {
+    char unread[UNREAD_DRAIN_SIZE];
+    while (recv(fd, unread, sizeof unread, MSG_DONTWAIT) > 0) {
+        // discard
+    }
+    close(fd);
+}
+
 static void set_route(const serve_probe *probe, route_id route) {
     if (probe && probe->route) {
         atomic_store(probe->route, route);
@@ -171,7 +180,7 @@ int64_t serve_request(const serve_context *context, const queue_item *item, unsi
     send_status_response(request.fd, request.status_code);
     set_state(probe, WORKER_RUNNING);
 
-    close(request.fd); /* always, even if the send failed */
+    close_connection(request.fd); /* always, even if the send failed */
 
     read_clocks(&times.done, &times.done_cpu, measuring);
 
@@ -188,15 +197,7 @@ int64_t serve_request(const serve_context *context, const queue_item *item, unsi
 }
 
 void reject_connection(int fd, int send_timeout_ms) {
-    char junk[REJECT_DRAIN_SIZE];
-
     set_send_timeout(fd, send_timeout_ms);
     send_plain_response(fd, 503, "Service Unavailable", "service unavailable\n");
-
-    // Closing with request bytes still unread makes the kernel reset the connection, and the
-    // client can lose the 503. Take what has already arrived, without waiting for the rest.
-    while (recv(fd, junk, sizeof junk, MSG_DONTWAIT) > 0) {
-        // discard
-    }
-    close(fd);
+    close_connection(fd);
 }
