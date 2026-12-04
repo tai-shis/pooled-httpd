@@ -118,7 +118,10 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
         case 'q':
             cfg->quiet = 1;
             break;
-        case 'C': // this is only for load generator 
+        case 'C': // this is only for load generator
+            if ((int)l_val < 1) {
+                return INVALID_CONNECTION_COUNT;
+            }
             cfg->connections = (int)l_val;
         default:
             // Junk input, invalid flags

@@ -19,6 +19,8 @@ typedef struct {
     request_log rq_log;
     int worker_idx;
     worker_results results;
+    int rcv_timeout_ms;
+    int snd_timeout_ms;
 } worker_data;
 
 /**

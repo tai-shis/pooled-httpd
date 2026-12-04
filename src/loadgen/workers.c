@@ -79,12 +79,13 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     }
 
     // set send and receive timeouts so we don't loop forever
-    struct timeval tv = {CLIENT_TIMEOUT_SEC, 0};
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) == -1) {
+    struct timeval tv_rcv = {w->rcv_timeout_ms, 0};
+    struct timeval tv_snd = {w->snd_timeout_ms, 0};
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_rcv, sizeof tv_rcv) == ERROR) {
         return ERROR;
     } 
 
-    if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv) == -1) {
+    if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv_snd, sizeof tv_snd) == ERROR) {
         return ERROR;
     }
 
