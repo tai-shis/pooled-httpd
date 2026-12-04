@@ -2,7 +2,7 @@
 #define WORKERS_H
 
 #include <time.h>
-#include "src/common/include/request_log.h"
+#include "../../common/include/request_log.h"
 
 typedef struct {
     int successes;

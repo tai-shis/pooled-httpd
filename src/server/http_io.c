@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../common/include/constants.h"
+#include "../common/include/commonlib.h"
 #include "include/http_io.h"
 
 read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
@@ -44,25 +45,6 @@ read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
     }
     
     return READ_TOO_LONG;
-}
-
-int send_all(int fd, const char *data, size_t len) {
-
-    // send bytes until all of data is sent
-    while (len > 0) {
-        ssize_t bytes_sent = send(fd, data, len, MSG_NOSIGNAL);
-        if (bytes_sent == ERROR) {
-            if (errno == EINTR) {
-                continue; // got blocked
-            }
-            return ERROR;
-        }
-
-        data += bytes_sent;
-        len -= (size_t)bytes_sent;
-    }
-
-    return SUCCESS;
 }
 
 /**

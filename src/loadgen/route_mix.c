@@ -30,7 +30,7 @@ route_id route_mix(unsigned int *state) {
     unsigned int running_total = 0;
     for (int i = 0; i < ROUTE_COUNT; i++) {
         running_total += WEIGHTS[i];
-        if (roll < running_total) {
+        if (roll < (int) running_total) {
             return (route_id)i; 
         }    
     }

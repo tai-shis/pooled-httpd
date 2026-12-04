@@ -4,12 +4,15 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <errno.h>
+#include <string.h>
+#include <arpa/inet.h>
+#include <sys/time.h>
 
 #include "include/workers.h"
-#include "src/common/include/constants.h"
-#include "src/common/include/commonlib.h"
+#include "../common/include/constants.h"
+#include "../common/include/commonlib.h"
 #include "include/route_mix.h"
-#include "src/server/include/http_io.h"
+#include "../server/include/http_io.h"
 
 #define REQUEST_MAX 128
 #define CLIENT_TIMEOUT_SEC 30
@@ -32,7 +35,7 @@
 static int run_request(const worker_data *w, route_id route, double *latency_ms, int *status) {
     
     // get the path and fill a GET request buffer
-    route_info *r_info = route_get(route);
+    const route_info *r_info = route_get(route);
     const char *path = r_info->path;
     char request[REQUEST_MAX];
     int req_len = snprintf(request, sizeof request, "GET %s HTTP/1.1\r\n\r\n", path);
@@ -48,8 +51,8 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     }
 
     // set send and receive timeouts so we don't loop forever
-    struct timeval tv_rcv = {w->rcv_timeout_ms, 0};
-    struct timeval tv_snd = {w->snd_timeout_ms, 0};
+    struct timeval tv_rcv = {(time_t)w->rcv_timeout_ms, 0};
+    struct timeval tv_snd = {(time_t)w->snd_timeout_ms, 0};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_rcv, sizeof tv_rcv) == ERROR) {
         return ERROR;
     } 
@@ -63,6 +66,8 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     addr.sin_family = AF_INET;
     addr.sin_port = htons((uint16_t)w->port);
 
+    // "present to network" - convert the host IP to something the network
+    // can understand 
     if (inet_pton(AF_INET, w->host, &addr.sin_addr) != 1 ||
         connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
         close(fd);
@@ -168,14 +173,20 @@ void *worker_run(void *arg) {
         double latency_ms = 0;
         int status = 0;
         int req_status = run_request(w, route, &latency_ms, &status);
+        struct timespec pause = {0, 20 * 1000000L}; // 20 ms pause
+
+        // count failures before checking for warmup and continuing
+        // because request failure in warmup should still be tracked
+        if (req_status == ERROR) {
+            if (!in_warmup) {
+                w->results.failures++;
+            }
+            nanosleep(&pause, NULL);
+            continue;
+        }
 
         if (in_warmup) {
             continue; // do not log since server is warming up still
-        }
-
-        if (req_status == ERROR) {
-            w->results.failures++;
-            break;
         }
 
         if (status == 200) {

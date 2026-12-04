@@ -1,10 +1,10 @@
 #include "unity.h"
 
-#include "src/loadgen/include/route_mix.h"
+#include "../include/route_mix.h"
 
 void setUp(){
 }
-void takeDown(){
+void tearDown(){
 }
 
 int main(void) {

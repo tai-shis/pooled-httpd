@@ -1,7 +1,7 @@
 #ifndef ROUTE_MIX_H
 #define ROUTE_MIX_H
 
-#include "src/common/include/routes.h"
+#include "../../common/include/routes.h"
 
 /**
  * @brief Provides a random route ID. 
