@@ -47,4 +47,18 @@
 #define WORKER_BLOCKED 'B' // blocked on I/O or a sleep while serving
 #define WORKER_LOCK 'L'    // waiting on the queue mutex
 
+// HTTP REQUESTS
+#define REQUEST_BUFFER_SIZE 2048
+
+// HTTP STATUS CODES
+#define HTTP_OK 200
+#define HTTP_BAD_REQUEST 400
+#define HTTP_NOT_FOUND 404
+#define HTTP_METHOD_NOT_ALLOWED 405
+#define HTTP_REQUEST_TIMEOUT 408
+
+// queue_item.status_code values that are not HTTP status codes
+#define STATUS_NOT_READ 0       // the request has not been read yet
+#define STATUS_NO_RESPONSE (-1) // the client closed or the read failed, so nothing is sent
+
 #endif

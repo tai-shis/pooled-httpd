@@ -67,6 +67,7 @@ static void *worker_main(void *arg) {
     serve_probe probe = {
         .state          = &self->state,
         .serve_start_ns = p->server_stats ? &self->serve_start_ns : NULL,
+        .route          = p->server_stats ? &self->route : NULL,
     };
 
     snprintf(name, sizeof name, "worker-%d", self->id);
@@ -81,9 +82,6 @@ static void *worker_main(void *arg) {
         stats_record_lock_wait(p->server_stats, lock_wait_out);
         record_worker_lock_wait(self, lock_wait_out);
 
-        if (p->server_stats) {
-            atomic_store(&self->route, item.route);
-        }
         int64_t service_ns = serve_request(&context, &item, &seed, &probe);
         if (p->server_stats) {
             atomic_fetch_add(&self->busy_ns, service_ns);

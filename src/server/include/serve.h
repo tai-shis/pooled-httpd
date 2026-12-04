@@ -22,12 +22,24 @@ typedef struct {
 typedef struct {
     _Atomic char    *state;          /* WORKER_* letters */
     _Atomic int64_t *serve_start_ns; /* CLOCK_MONOTONIC dequeue time, only written with stats on */
+    _Atomic int     *route;          /* route_id, written once the request is read */
 } serve_probe;
 
 /**
- * @brief Serves one connection: runs the route, reads the request, sends the response, closes
- * the fd, then updates tau and records the request in the stats. The pool and thread-per-request
- * both call this, so the two models do the same work for a request.
+ * @brief Reads the request on item->fd and parses it, then sets item->route and
+ * item->status_code (200, 400, 404, 405, 408, or STATUS_NO_RESPONSE). item->route is
+ * ROUTE_UNKNOWN unless the status is 200. Blocks for at most receive_timeout_ms per read.
+ *
+ * @param item The connection. item->fd stays open
+ * @param receive_timeout_ms Applied as SO_RCVTIMEO before reading
+ */
+void read_request_route(queue_item *item, int receive_timeout_ms);
+
+/**
+ * @brief Serves one connection: reads the request unless item->status_code says it was already
+ * read, runs the route if the request is valid, sends the response, closes the fd, then updates
+ * tau and records the request in the stats. The pool and thread-per-request both call this, so
+ * the two models do the same work for a request.
  *
  * @param context Shared settings
  * @param item The connection. item->fd is always closed before this returns

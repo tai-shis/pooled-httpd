@@ -108,7 +108,7 @@ tpr_status tpr_dispatch(tpr *t, int fd) {
         return TPR_FAILED;
     }
     request->t    = t;
-    request->item = (queue_item){.fd = fd, .route = ROUTE_FAST /* until the request is parsed */};
+    request->item = (queue_item){.fd = fd, .route = ROUTE_UNKNOWN, .status_code = STATUS_NOT_READ};
     request->seed = (unsigned)time(NULL) ^ (unsigned)(uintptr_t)request ^ (unsigned)fd;
     /* No queue: the request starts as soon as its thread runs, so accept is its dequeue time */
     clock_gettime(CLOCK_MONOTONIC, &request->item.accept_time);
