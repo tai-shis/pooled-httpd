@@ -1,16 +1,17 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "include/workers.h"
-#include "src/common/include/constants.h"
-#include "src/common/include/request_log.h"
-#include "src/common/include/config.h"
-#include "src/common/include/errprint.h"
+#include "../common/include/constants.h"
+#include "../common/include/request_log.h"
+#include "../common/include/config.h"
+#include "../common/include/errprint.h"
 
 #define WARMUP_TIME_SEC 5
 #define HOST "127.0.0.1" // localhost - default loopback IP
-#define DURATION_S 15 // total duration the server is active with loadgen
+#define DURATION_S 60 // total duration the server is active with loadgen
 
 static struct timespec add_seconds(struct timespec ts, int sec) {
     ts.tv_sec += sec;
@@ -21,7 +22,6 @@ int main(int argc, char *argv[]) {
     
     config cfg;
     cfg.host = HOST;
-    cfg.duration_s = DURATION_S;
 
     int p_status = config_parse(&cfg, argc, argv);
 
@@ -75,7 +75,7 @@ int main(int argc, char *argv[]) {
         // start the thread
         int t_status = pthread_create(&thread_ids[i], NULL, worker_run, w);
         if (t_status != SUCCESS) {
-            fprintf(stderr, "loadgen: pthread_create (worker %d): %s\n", i, strerror(t_status));
+            fprintf(stderr, "loadgen: pthread_create (worker %d): %s\n", i, (char *)strerror(t_status));
             break;
         }
 
@@ -99,7 +99,7 @@ int main(int argc, char *argv[]) {
 
     printf("loadgen: connections=%d duration_s=%d warmup_s=%d, seed=%u\n",
             connection_c, cfg.duration_s, WARMUP_TIME_SEC, cfg.seed);
-    printf("loadgen: recorded_fails=%ld successes=%ld failures=%ld 503_unavailable=%ld\n",
+    printf("loadgen: records_total=%d successes=%d failures=%d 503_unavailable=%d\n",
             total_successes + total_failures + total_unavailable, total_successes, total_failures, total_unavailable);
     
     // prepare to exit, free memory
