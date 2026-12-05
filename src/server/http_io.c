@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../common/include/constants.h"
+#include "../common/include/commonlib.h"
 #include "include/http_io.h"
 
 read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
@@ -47,36 +48,6 @@ read_status read_request(int fd, char *request_buffer, size_t buf_sz) {
 }
 
 /**
- * @brief Sends response to a socket using the fd provided.
- *
- * @param fd file descriptor of the HTTP socket to read from
- *
- * @param response C string containing the response to send
- *
- * @param len length of the response
- *
- * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
- */
-static int send_all(int fd, const char *response, size_t len) {
-
-    // send bytes until all of response is sent
-    while (len > 0) {
-        ssize_t bytes_sent = send(fd, response, len, MSG_NOSIGNAL);
-        if (bytes_sent == ERROR) {
-            if (errno == EINTR) {
-                continue; // got blocked
-            }
-            return ERROR;
-        }
-
-        response += bytes_sent;
-        len -= (int)bytes_sent;
-    }
-
-    return SUCCESS;
-}
-
-/**
  * @brief Maps the status code to the accompanying string.
  *
  * @param code integer code of the HTTP status (e.g. 200, 404, etc...)
@@ -117,11 +88,11 @@ int send_response(int fd, int code, char *response) {
     int    head_len = 0;
     if (strcmp(reason_str, "Unknown") == 0) {
         head_len = snprintf(header, sizeof(header),
-                            "HTTP/1.0 %s\r\n"
+                            "HTTP/1.0 %d %s\r\n"
                             "Content-Type: text/plain\r\n"
                             "Content-Length: %zu\r\n"
                             "Connection: close\r\n\r\n",
-                            status_reason(code), resp_len);
+                            code, status_reason(code), resp_len);
     } else {
         head_len = snprintf(header, sizeof(header),
                             "HTTP/1.0 %d %s\r\n"

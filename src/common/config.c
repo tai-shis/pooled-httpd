@@ -130,6 +130,12 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
         case 'N':
             cfg->stats_enabled = 0;
             break;
+        case 'C': // this is only for load generator
+            if (parse_long(optarg, 1, MAX_CONNECTIONS, &l_val) == ERROR) {
+                return INVALID_CONNECTION_COUNT;
+            }
+            cfg->connections = (int)l_val;
+            break;
         default:
             // Junk input, invalid flags
             return MALFORMED_ARGS;
@@ -165,6 +171,10 @@ static void set_config_defaults(config *cfg) {
     cfg->w     = 1.0;
     cfg->seed  = 1;
 
+    cfg->host        = "127.0.0.1";
+    cfg->connections = 8; // 2*num_threads
+    cfg->duration_s  = 15;
+
     // timeouts - 5000ms (5s) default
     cfg->rcv_timeout_ms = 5000;
     cfg->snd_timeout_ms = 5000;
@@ -194,6 +204,7 @@ int config_parse(config *cfg, int argc, char **argv) {
                                             {"logpath", required_argument, 0, 'L'},
                                             {"quiet", no_argument, 0, 'q'},
                                             {"no-stats", no_argument, 0, 'N'},
+                                            {"connections", required_argument, 0, 'C'},
                                             {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
@@ -209,9 +220,11 @@ void print_config(const config *cfg, FILE *out) {
     fprintf(out, "\tfull           = %s\n", cfg->full == FULL_BLOCK ? "block" : "reject");
     fprintf(out, "\tmodel          = %s\n",
             cfg->model == MODEL_POOL ? "pool" : "thread-per-request");
+    fprintf(out, "\tconnections    = %d\n", cfg->connections);
+    fprintf(out, "\tduration       = %d\n", cfg->duration_s);
     fprintf(out, "\talpha          = %.2f\n", cfg->alpha);
     fprintf(out, "\tw              = %.2f\n", cfg->w);
-    fprintf(out, "\tseed           = %d\n", cfg->seed);
+    fprintf(out, "\tseed           = %u\n", cfg->seed);
     fprintf(out, "\trcv_timeout_ms = %d\n", cfg->rcv_timeout_ms);
     fprintf(out, "\tsnd_timeout_ms = %d\n", cfg->snd_timeout_ms);
     fprintf(out, "\tlog_path       = %s\n", cfg->log_path ? cfg->log_path : "no log path");

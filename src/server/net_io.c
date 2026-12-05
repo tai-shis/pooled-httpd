@@ -1,6 +1,6 @@
 #include "net_io.h"
+#include "commonlib.h"
 #include "constants.h"
-#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -19,24 +19,6 @@ int set_send_timeout(int fd, int ms) {
 
 int set_receive_timeout(int fd, int ms) {
     return set_timeout(fd, SO_RCVTIMEO, ms);
-}
-
-// making sure the client gets all the data from the server
-int send_all(int fd, const void *data, size_t length) {
-    const char *bytes = data;
-    size_t      sent  = 0;
-
-    while (sent < length) {
-        ssize_t bytes_sent = send(fd, bytes + sent, length - sent, MSG_NOSIGNAL);
-        if (bytes_sent > 0) {
-            sent += (size_t)bytes_sent;
-        } else if (bytes_sent < 0 && errno == EINTR) {
-            continue; /* interrupted by a signal: retry */
-        } else {
-            return -1; /* EPIPE, ECONNRESET, timeout (EAGAIN), ... */
-        }
-    }
-    return 0;
 }
 
 void send_plain_response(int fd, int status, const char *reason, const char *body) {

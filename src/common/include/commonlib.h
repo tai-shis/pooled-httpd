@@ -53,4 +53,17 @@ int64_t timespec_to_ns(const struct timespec *time);
  */
 void set_thread_name(const char *name);
 
+/**
+ * @brief Sends data to a socket using the fd provided.
+ *
+ * @param fd file descriptor of the HTTP socket to read from
+ *
+ * @param response C string containing the data to send
+ *
+ * @param len length of the data
+ *
+ * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
+ */
+int send_all(int fd, const char *data, size_t len);
+
 #endif

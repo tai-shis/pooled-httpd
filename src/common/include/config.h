@@ -18,7 +18,7 @@ typedef struct {
 
     // loadgen info
     const char *host;
-    int         rps;
+    int         rps; // loadgen does not currently make use as it is closed-loop
     int         duration_s;
     int         connections;
 

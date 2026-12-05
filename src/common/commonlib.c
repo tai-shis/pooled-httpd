@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <sys/socket.h>
 #include "constants.h"
 
 void wait_semaphore(sem_t *sem) {
@@ -29,4 +30,23 @@ int64_t timespec_to_ns(const struct timespec *time) {
 
 void set_thread_name(const char *name) {
     pthread_setname_np(pthread_self(), name);
+}
+
+int send_all(int fd, const char *data, size_t len) {
+
+    // send bytes until all of data is sent
+    while (len > 0) {
+        ssize_t bytes_sent = send(fd, data, len, MSG_NOSIGNAL);
+        if (bytes_sent == ERROR) {
+            if (errno == EINTR) {
+                continue; // got blocked
+            }
+            return ERROR;
+        }
+
+        data += bytes_sent;
+        len -= (size_t)bytes_sent;
+    }
+
+    return SUCCESS;
 }
