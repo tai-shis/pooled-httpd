@@ -54,7 +54,7 @@ int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_ha
         {.fd = wake_fd, .events = POLLIN},
         {.fd = listen_fd, .events = POLLIN},
     };
-    /* A negative wake_fd (for example in unit tests) means "no wake-up pipe" */
+    /* A negative wake_fd means don't wake up pipe */
     struct pollfd *watched = wake_fd >= 0 ? &fds[0] : &fds[1];
     nfds_t         count   = wake_fd >= 0 ? 2 : 1;
 
@@ -69,7 +69,7 @@ int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_ha
         }
 
         /* The handler wrote a byte: shutdown requested. Checked before accepting so a
-         * backlog of clients can't delay the exit. The byte is left in the pipe. */
+         * many clients can't delay exit. The byte is left in the pipe. */
         if (wake_fd >= 0 && (fds[0].revents & POLLIN)) {
             return 0;
         }
@@ -78,6 +78,7 @@ int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_ha
             fprintf(stderr, "poll: listening socket is no longer usable\n");
             return -1;
         }
+
         if (!(fds[1].revents & POLLIN)) {
             continue;
         }
@@ -92,7 +93,7 @@ int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_ha
         case EINTR:        /* signal arrived: loop re-checks *stop */
         case ECONNABORTED: /* client gave up before we accepted */
         case EAGAIN:       /* poll said ready, but the client reset first (listen fd is
-                              non-blocking). EWOULDBLOCK is the same value on Linux. */
+                              non-blocking). */
             continue;
         case EMFILE:
         case ENFILE: /* out of fds: don't spin, give workers time to close some */
