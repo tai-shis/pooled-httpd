@@ -14,6 +14,7 @@ Every flag is optional. Anything you leave out keeps its default, and the full a
 |---|---|---|---|---|
 | `--model` | string | `pool`, `tpr` | `pool` | `INVALID_MODEL_TYPE` (-2) |
 | `--policy` | string | `fifo`, `priority` | `fifo` | `INVALID_QUEUE_TYPE` (-3) |
+| `--full` | string | `block`, `reject` | `block` | `INVALID_FULL_POLICY` (-14) |
 | `--threads` | integer | 1 to 256 | `4` | `THREAD_NUM_OOB` (-4) |
 | `--capacity` | integer | 1 to 256 | `64` | `QUEUE_CAP_OOB` (-5) |
 | `--port` | integer | 1024 to 65535 | `8080` | `PORT_RANGE_OOB` (-6) |
@@ -24,12 +25,15 @@ Every flag is optional. Anything you leave out keeps its default, and the full a
 | `--send` | integer (ms) | 1 to 60000 | `5000` | `SND_WAIT_OOB` (-11) |
 | `--logpath` | string | any path up to 4095 characters | `server.log` | `LOGPATH_TOO_LONG` (-12) |
 | `--quiet` | none | (a plain on/off switch) | off | n/a |
+| `--no-stats` | none | (a plain on/off switch) | stats on | n/a |
 
 All bounds are inclusive: `--port 1024` and `--port 65535` are both accepted, and `--port 1023` and `--port 65536` are not.
 
+`--threads`, `--capacity`, `--policy`, and `--full` only apply to `--model pool`. Thread-per-request has no pool or queue, so it accepts these flags and ignores them.
+
 ## Examples
 
-Defaults (FIFO, pool of 4 workers, queue of 64, port 8080):
+Defaults (FIFO, pool of 4 workers, queue of 64, block on a full queue, port 8080):
 
 ```bash
 ./server
@@ -56,7 +60,7 @@ Thread-per-request baseline on its own port, with no stderr request lines:
 Fully specified run for an experiment preset:
 
 ```bash
-./server --model pool --policy priority --threads 8 --capacity 128 \
+./server --model pool --policy priority --full reject --threads 8 --capacity 128 \
          --alpha 0.3 --w 1 --seed 42 --receive 2000 --send 2000 \
          --logpath e3_priority.log
 ```

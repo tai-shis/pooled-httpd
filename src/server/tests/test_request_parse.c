@@ -8,20 +8,20 @@
 
 void setUp(void) {
 }
-void tearDown(void){
+void tearDown(void) {
 }
 
 void test_valid_route() {
-    const char *request = "GET /fast HTTP/1.1\r\n\r\n";
-    route_id id;
+    const char    *request = "GET /fast HTTP/1.1\r\n\r\n";
+    route_id       id;
     request_status status = request_parse(request, &id);
     TEST_ASSERT_EQUAL_INT(REQ_OK, status);
-    TEST_ASSERT_EQUAL_INT(ROUTE_FAST, id); 
+    TEST_ASSERT_EQUAL_INT(ROUTE_FAST, id);
 }
 
 void test_unknown_404() {
-    const char *request = "GET /unknown HTTP/1.1\r\n\r\n";
-    route_id id;
+    const char    *request = "GET /unknown HTTP/1.1\r\n\r\n";
+    route_id       id;
     request_status status = request_parse(request, &id);
     TEST_ASSERT_EQUAL_INT(REQ_NOT_FOUND, status);
     TEST_ASSERT_EQUAL_INT(ROUTE_UNKNOWN, id);
@@ -31,7 +31,7 @@ void test_bad_method_405() {
     const char *request0 = "DELETE /fast HTTP/1.1\r\n\r\n";
     const char *request1 = "POST /api HTTP/1.1\r\n\r\n";
     const char *request2 = "get /slow HTTP/1.1\r\n\r\n";
-    route_id id;
+    route_id    id;
 
     TEST_ASSERT_EQUAL_INT(REQ_NOT_ALLOWED, request_parse(request0, &id));
     TEST_ASSERT_EQUAL_INT(REQ_NOT_ALLOWED, request_parse(request1, &id));
@@ -40,7 +40,7 @@ void test_bad_method_405() {
 
 void test_null_inputs() {
     const char *request = "GET /fast HTTP/1.1\r\n\r\n";
-    route_id id;
+    route_id    id;
 
     TEST_ASSERT_EQUAL_INT(REQ_BAD_REQ, request_parse(NULL, &id));
     TEST_ASSERT_EQUAL_INT(REQ_BAD_REQ, request_parse(request, NULL));
@@ -53,7 +53,7 @@ void test_garbage_400() {
     const char *request3 = "GET /fast FTP/1.1\r\n\r\n";
     const char *request4 = "GET /fast HTTP/1.1";
     const char *request5 = "";
-    route_id id;
+    route_id    id;
 
     TEST_ASSERT_EQUAL_INT(REQ_BAD_REQ, request_parse(request0, &id));
     TEST_ASSERT_EQUAL_INT(REQ_BAD_REQ, request_parse(request1, &id));
@@ -72,7 +72,7 @@ void test_overlong_line_400(void) {
     snprintf(req, sizeof req, "GET /%s HTTP/1.1\r\n\r\n", path);
 
     route_id id;
-    TEST_ASSERT_EQUAL_INT(REQ_BAD_REQ, request_parse(req, &id));    // not 404
+    TEST_ASSERT_EQUAL_INT(REQ_BAD_REQ, request_parse(req, &id)); // not 404
 }
 
 int main(void) {

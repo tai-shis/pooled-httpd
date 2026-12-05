@@ -35,11 +35,33 @@
 #define SND_WAIT_OOB -11      // config.c - Send Wait Time Out Of Bounds
 #define LOGPATH_TOO_LONG -12  // config.c - Log Path Too Long
 #define MALFORMED_ARGS -13    // config.c - optind does not match argc, so there's a malformed input
-#define INVALID_CONNECTION_COUNT -14 // config.c - Connection count invalid (this is loadgen specific)
+#define INVALID_FULL_POLICY -14 // config.c - Full-queue policy is invalid
+#define INVALID_CONNECTION_COUNT -15 // config.c - Connection count invalid (this is loadgen specific)
 
 // LOGGING
 #define MAX_LOG_BUFFER 4096
 #define NO_FILE_LOGGING (-1)
 #define LOG_FILE_MODE 0644
+
+// WORKER STATES
+#define WORKER_RUNNING 'R' // ready or running on a CPU
+#define WORKER_IDLE 'I'    // waiting on full_slots for work
+#define WORKER_BLOCKED 'B' // blocked on I/O or a sleep while serving
+#define WORKER_LOCK 'L'    // waiting on the queue mutex
+
+// HTTP REQUESTS
+#define REQUEST_BUFFER_SIZE 2048
+#define UNREAD_DRAIN_SIZE 512 // chunk size for discarding unread request bytes before close
+
+// HTTP STATUS CODES
+#define HTTP_OK 200
+#define HTTP_BAD_REQUEST 400
+#define HTTP_NOT_FOUND 404
+#define HTTP_METHOD_NOT_ALLOWED 405
+#define HTTP_REQUEST_TIMEOUT 408
+
+// queue_item.status_code values that are not HTTP status codes
+#define STATUS_NOT_READ 0       // the request has not been read yet
+#define STATUS_NO_RESPONSE (-1) // the client closed or the read failed, so nothing is sent
 
 #endif

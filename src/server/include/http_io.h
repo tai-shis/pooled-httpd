@@ -14,28 +14,28 @@ typedef enum {
 /**
  * @brief Reads from fd (socket file descriptor) and fills request until
  * \r\n\r\n is read, or max_size is hit.
- * 
+ *
  * @param fd file descriptor of the HTTP socket to read from
- * 
+ *
  * @param request pointer to empty buffer to fill with HTTP request from
  * the file descriptor
- * 
+ *
  * @param max_size maximum size of request buffer
- * 
+ *
  * @return read_status
  */
 read_status read_request(int fd, char *request, size_t max_size);
 
 /**
- * @brief Sends the response to the fd (socket file descriptor) 
- * 
+ * @brief Sends the response to the fd (socket file descriptor)
+ *
  * @param fd file descriptor of the HTTP socket to print response to
- * 
+ *
  * @param code HTTP response code (e.g. 200, 404, 400, etc...)
- * 
+ *
  * @param response C string containing the response body, excluding the header,
- * to write to fd. 
- * 
+ * to write to fd.
+ *
  * @return SUCCESS or ERROR. Advisable to check errno if ERROR is returned.
  */
 int send_response(int fd, int code, char *response);
