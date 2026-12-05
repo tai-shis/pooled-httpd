@@ -155,7 +155,7 @@ The runner then calls `scripts/summarize.py` through `uv run python`. The script
 - **Queue:** occupancy against capacity, and the active policy.
 - **Per-route table:** current tau, average service time, average queue wait, and request count.
 - **Totals:** requests per second, lock wait %, contended vs. uncontended acquisitions, and the 503 count.
-`scripts/lab.sh` is a shell script for the live demo. It takes one variant of an experiment preset (for example `scripts/lab.sh e3 fifo`), or runs a default demo (priority queue, w = 0.5, alpha = 0.5) when no preset is given. `--server` and `--loadgen` add flags on top of the preset. It runs `./server | ./view` in the terminal and `./loadgen` in the background. When the load generator finishes, the script sends **SIGINT** to the server. The server drains and exits, and the view exits on pipe EOF. Ctrl-C stops all three early.
+`scripts/lab.sh` is a shell script for the live demo. It takes one variant of an experiment preset (for example `scripts/lab.sh e3 fifo`), or runs the `final` preset when no preset is given (pool of 16 workers, priority queue, w = 0.5, alpha = 0.5, every route called). `--server` and `--loadgen` add flags on top of the preset. It runs `./server | ./view` in the terminal and `./loadgen` in the background. When the load generator finishes, the script sends **SIGINT** to the server. The server drains and exits, and the view exits on pipe EOF. Ctrl-C stops all three early.
 
 ## Thread Safety and Critical Sections
 We identified eight sections of shared state. There is a protection for each; the work queue is the only one that uses the semaphore buffer.

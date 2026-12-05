@@ -6,9 +6,9 @@
 #
 # Usage: scripts/lab.sh [<preset> <variant>] [--server "<flags>"] [--loadgen "<flags>"]
 #   <preset> <variant>  one variant of an experiment preset, for example
-#                       "e3 priority_w1_a0.5". Leave both out for the default
-#                       demo: pool of 4, priority queue, w = 0.5, alpha = 0.5,
-#                       16 connections, default route weights.
+#                       "e3 priority_w1_a0.5". Leave both out for the default,
+#                       "final default" (scripts/presets/final.sh): pool of 16,
+#                       priority queue, w = 0.5, alpha = 0.5, every route called.
 #   <preset> alone      lists that preset's variants.
 #   --server, --loadgen extra flags added after the preset's, so they win.
 #
@@ -34,9 +34,6 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PORT=${PORT:-8080}
 DEMO_DURATION=${DURATION:-30}
 LISTEN_TIMEOUT_TENTHS=50
-
-DEFAULT_SERVER_FLAGS="--quiet --model pool --threads 4 --capacity 64 --policy priority --w 0.5 --alpha 0.5"
-DEFAULT_LOADGEN_FLAGS="--connections 16"
 
 usage() {
     sed -n '/^# Usage:/,/^# Logs go/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
@@ -96,48 +93,46 @@ variant() {
 }
 
 if [[ -z $preset_arg ]]; then
-    demo_name="default demo"
-    server_text=$DEFAULT_SERVER_FLAGS
-    loadgen_text=$DEFAULT_LOADGEN_FLAGS
-    wrapper_text=""
-else
-    if [[ -f $preset_arg ]]; then
-        preset_file=$preset_arg
-    else
-        preset_file="$ROOT/scripts/presets/$preset_arg.sh"
-    fi
-    [[ -f $preset_file ]] || { echo "lab: no preset at $preset_file" >&2; exit 2; }
-
-    # The preset's DURATION is sized for experiments, not a live demo, so it is
-    # read into a local copy and then ignored.
-    saved_duration=$DEMO_DURATION
-    # shellcheck source=/dev/null
-    source "$preset_file"
-    DEMO_DURATION=$saved_duration
-
-    if [[ -z $variant_arg ]]; then
-        echo "Variants in $(basename "$preset_file" .sh):"
-        printf '  %s\n' "${variant_names[@]}"
-        exit 0
-    fi
-
-    index=-1
-    for ((i = 0; i < ${#variant_names[@]}; i++)); do
-        if [[ ${variant_names[i]} == "$variant_arg" ]]; then
-            index=$i
-        fi
-    done
-    if ((index < 0)); then
-        echo "lab: no variant '$variant_arg' in $(basename "$preset_file" .sh)." \
-            "Run 'scripts/lab.sh $preset_arg' to list them." >&2
-        exit 2
-    fi
-
-    demo_name="$(basename "$preset_file" .sh) $variant_arg"
-    server_text="$SERVER_COMMON ${variant_server_flags[index]}"
-    loadgen_text="$LOADGEN_COMMON ${variant_loadgen_flags[index]}"
-    wrapper_text=${variant_server_wrappers[index]}
+    preset_arg=final
+    variant_arg=default
 fi
+
+if [[ -f $preset_arg ]]; then
+    preset_file=$preset_arg
+else
+    preset_file="$ROOT/scripts/presets/$preset_arg.sh"
+fi
+[[ -f $preset_file ]] || { echo "lab: no preset at $preset_file" >&2; exit 2; }
+
+# The preset's DURATION is sized for experiments, not a live demo, so it is
+# read into a local copy and then ignored.
+saved_duration=$DEMO_DURATION
+# shellcheck source=/dev/null
+source "$preset_file"
+DEMO_DURATION=$saved_duration
+
+if [[ -z $variant_arg ]]; then
+    echo "Variants in $(basename "$preset_file" .sh):"
+    printf '  %s\n' "${variant_names[@]}"
+    exit 0
+fi
+
+index=-1
+for ((i = 0; i < ${#variant_names[@]}; i++)); do
+    if [[ ${variant_names[i]} == "$variant_arg" ]]; then
+        index=$i
+    fi
+done
+if ((index < 0)); then
+    echo "lab: no variant '$variant_arg' in $(basename "$preset_file" .sh)." \
+        "Run 'scripts/lab.sh $preset_arg' to list them." >&2
+    exit 2
+fi
+
+demo_name="$(basename "$preset_file" .sh) $variant_arg"
+server_text="$SERVER_COMMON ${variant_server_flags[index]}"
+loadgen_text="$LOADGEN_COMMON ${variant_loadgen_flags[index]}"
+wrapper_text=${variant_server_wrappers[index]}
 
 read -ra server_flags <<<"$server_text $extra_server"
 # --duration goes first so a --duration in the variant or --loadgen wins
