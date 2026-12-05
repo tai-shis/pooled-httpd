@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include "config.h"
 #include "constants.h"
 #include "errprint.h"
@@ -17,15 +18,9 @@
 #include "stats.h"
 #include "stats_thread.h"
 #include "tpr.h"
+#include "signals.h"
 
 #define LISTEN_BACKLOG 128
-
-static volatile sig_atomic_t g_stop = 0;
-
-static void on_signal(int signal_number) {
-    (void)signal_number;
-    g_stop = 1;
-}
 
 typedef struct {
     queue        *q;       /* NULL in thread-per-request mode */
@@ -103,18 +98,30 @@ static void handle_connection(int fd, void *ctx) {
     }
 }
 
+/* Prints r_usage  */
+static void print_rusage() {
+    struct rusage usage;
+    int ru_status = getrusage(RUSAGE_SELF, &usage);
+    if (ru_status == ERROR) {
+        return;
+    }
+
+    fprintf(stderr, "Voluntary Context Switches: %ld\n", usage.ru_nvcsw);
+    fprintf(stderr, "Involuntary Context Switches: %ld\n", usage.ru_nivcsw);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* a pipe is fully buffered by default */
 
-    struct sigaction signal_action = {.sa_handler = on_signal}; /* no SA_RESTART on purpose */
-    sigemptyset(&signal_action.sa_mask);
-    sigaction(SIGINT, &signal_action, NULL);
-    sigaction(SIGTERM, &signal_action, NULL);
-
     config server_config;
-    int    config_status = config_parse(&server_config, argc, argv);
+    int    config_status = config_parse(&server_config, argc, argv); 
+
     if (config_status != SUCCESS) {
         printerr(config_status);
+        return 1;
+    }
+    
+    if (install_signals() == ERROR) {
         return 1;
     }
 
@@ -197,7 +204,7 @@ int main(int argc, char **argv) {
         .receive_timeout_ms = server_config.rcv_timeout_ms,
         .send_timeout_ms    = server_config.snd_timeout_ms,
     };
-    exit_code = accept_loop(listen_fd, &g_stop, handle_connection, &acceptor) == 0 ? 0 : 1;
+    exit_code = accept_loop(listen_fd, signals_stop_flag(), signals_wake_fd(), handle_connection, &acceptor) == 0 ? 0 : 1;
 
 cleanup:
     if (listen_fd >= 0) {
@@ -209,5 +216,7 @@ cleanup:
     free_queue(q);                /* NULL q guarded in free_queue */
     service_time_destroy(service_times);
     free_stats(server_stats); /* after pool_stop: no worker can still record */
+    signals_close();
+    print_rusage();
     return exit_code;
 }
