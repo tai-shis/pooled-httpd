@@ -248,7 +248,7 @@ void test_send_response_code_503_is_service_unavailable(void) {
 }
 
 void test_send_response_unmapped_code_is_unknown(void) {
-    check_status_line(418, "HTTP/1.0 Unknown\r\n");
+    check_status_line(418, "HTTP/1.0 418 Unknown\r\n");
 }
 
 /* send_response: wire format */

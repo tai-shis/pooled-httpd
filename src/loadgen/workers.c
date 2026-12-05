@@ -55,8 +55,8 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     }
 
     // set send and receive timeouts so we don't loop forever
-    struct timeval tv_rcv = {w->rcv_timeout_ms / 1000, (w->rcv_timeout_ms & 1000) * 1000};
-    struct timeval tv_snd = {w->snd_timeout_ms / 1000, (w->snd_timeout_ms & 1000) * 1000};
+    struct timeval tv_rcv = {w->rcv_timeout_ms / 1000, (w->rcv_timeout_ms % 1000) * 1000};
+    struct timeval tv_snd = {w->snd_timeout_ms / 1000, (w->snd_timeout_ms % 1000) * 1000};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_rcv, sizeof tv_rcv) == ERROR) {
         close(fd);
         return ERROR;
