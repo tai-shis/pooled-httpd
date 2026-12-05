@@ -130,7 +130,7 @@ static void send_status_response(int fd, int status_code) {
 }
 
 /* Closing with request bytes still unread makes the kernel reset the connection, and the client
- * can lose the response. Discard what has already arrived, without waiting for the rest, then 
+ * can lose the response. Discard what has already arrived, without waiting for the rest, then
  * close. */
 static void close_connection(int fd) {
     char unread[UNREAD_DRAIN_SIZE];

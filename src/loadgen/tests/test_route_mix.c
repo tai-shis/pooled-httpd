@@ -8,8 +8,10 @@
 /* 1% of DRAWS; expected shares are 50/130, 20/130, 30/130, 30/130 */
 #define TOLERANCE (DRAWS / 100)
 
-void setUp(void) {}
-void tearDown(void) {}
+void setUp(void) {
+}
+void tearDown(void) {
+}
 
 /* Same seed must replay the exact same route sequence (replicable runs). */
 void test_route_mix_same_seed_gives_same_sequence(void) {
@@ -22,7 +24,7 @@ void test_route_mix_same_seed_gives_same_sequence(void) {
 /* Different seeds should not produce the same stream. */
 void test_route_mix_different_seeds_give_different_sequences(void) {
     unsigned int a = 1, b = 2;
-    int differences = 0;
+    int          differences = 0;
     for (int i = 0; i < 100; i++) {
         if (route_mix(&a) != route_mix(&b)) {
             differences++;
@@ -35,7 +37,7 @@ void test_route_mix_different_seeds_give_different_sequences(void) {
  * change what either state produces compared to running it alone. */
 void test_route_mix_states_are_independent(void) {
     unsigned int solo_a = 7, solo_b = 99;
-    int expected_a[200], expected_b[200];
+    int          expected_a[200], expected_b[200];
     for (int i = 0; i < 200; i++) {
         expected_a[i] = (int)route_mix(&solo_a);
     }

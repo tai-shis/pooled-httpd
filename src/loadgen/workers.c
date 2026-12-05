@@ -21,19 +21,19 @@
 /**
  * @brief Helper for worker_run handler. Gets the path of the route,
  * initiates connection to server, sends a request, and receives the response.
- * 
+ *
  * @param w pointer to worker data
- * 
+ *
  * @param route route id for this request
- * 
+ *
  * @param latency_ms where to store the recorded server latency
- * 
+ *
  * @param status where to store the resulting status code returned by the server
- * 
+ *
  * @return SUCCESS or ERROR
  */
 static int run_request(const worker_data *w, route_id route, double *latency_ms, int *status) {
-    
+
     // get the path and fill a GET request buffer
     const route_info *r_info = route_get(route);
     if (!r_info) {
@@ -41,9 +41,9 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     }
 
     const char *path = r_info->path;
-    char request[REQUEST_MAX];
-    int req_len = snprintf(request, sizeof request, "GET %s HTTP/1.1\r\n\r\n", path);
-    
+    char        request[REQUEST_MAX];
+    int         req_len = snprintf(request, sizeof request, "GET %s HTTP/1.1\r\n\r\n", path);
+
     if (req_len < 0 || (size_t)req_len >= sizeof request) {
         return ERROR;
     }
@@ -60,7 +60,7 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_rcv, sizeof tv_rcv) == ERROR) {
         close(fd);
         return ERROR;
-    } 
+    }
 
     if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv_snd, sizeof tv_snd) == ERROR) {
         close(fd);
@@ -70,10 +70,10 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof addr);
     addr.sin_family = AF_INET;
-    addr.sin_port = htons((uint16_t)w->port);
+    addr.sin_port   = htons((uint16_t)w->port);
 
     // "present to network" - convert the host IP to something the network
-    // can understand 
+    // can understand
     if (inet_pton(AF_INET, w->host, &addr.sin_addr) != 1 ||
         connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
         close(fd);
@@ -90,9 +90,9 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
 
     // read until the server closes and cut everything besides
     // the first bytes for the status line
-    char header[HEADER_MAX] = {0};
-    size_t head_len = 0;
-    char scratch[1024];
+    char   header[HEADER_MAX] = {0};
+    size_t head_len           = 0;
+    char   scratch[1024];
     while (1) {
         ssize_t bytes_rcvd = recv(fd, scratch, sizeof scratch, 0);
         if (bytes_rcvd < 0) {
@@ -119,31 +119,29 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     close(fd);
 
     *latency_ms = get_elapsed_ms(&start, &end);
-    *status = 0;
+    *status     = 0;
     sscanf(header, "HTTP/%*s %d", status);
     return SUCCESS;
-
 }
 
 /**
  * @brief logs result of the communication w/ server by the worker into
  * the logfile
- * 
+ *
  * @param w pointer to the worker's stored data structure
- * 
+ *
  * @param route route ID used in the connection
- * 
+ *
  * @param latency_ms recorded communication latency in milliseconds
- * 
+ *
  * @param status status code returned by the server when connection closed
- * 
+ *
  */
-static void log_result(const worker_data *w, route_id route,
-                       double latency_ms, int status) {
+static void log_result(const worker_data *w, route_id route, double latency_ms, int status) {
     char line[256];
-    int len = snprintf(line, sizeof line, "route=%s latency_ms=%.3f status=%d\n",
-                       route_get(route)->path, latency_ms, status);
-    
+    int  len = snprintf(line, sizeof line, "route=%s latency_ms=%.3f status=%d\n",
+                        route_get(route)->path, latency_ms, status);
+
     if (len < 0 || (size_t)len >= sizeof line) {
         return;
     }
@@ -172,15 +170,15 @@ void *worker_run(void *arg) {
         if (get_elapsed_ms(&curtime, &(w->deadline)) <= 0) {
             break;
         }
-        
+
         // check if request in warm-up phase - based on start time
-        bool in_warmup = get_elapsed_ms(&curtime, &(w->cutoff)) > 0; 
-        
-        route_id route    = route_mix(&(w->seed_state));
-        double latency_ms = 0;
-        int status        = 0;
-        int req_status    = run_request(w, route, &latency_ms, &status);
-        struct timespec pause = {0, 20 * 1000000L}; // 20 ms pause
+        bool in_warmup = get_elapsed_ms(&curtime, &(w->cutoff)) > 0;
+
+        route_id        route      = route_mix(&(w->seed_state));
+        double          latency_ms = 0;
+        int             status     = 0;
+        int             req_status = run_request(w, route, &latency_ms, &status);
+        struct timespec pause      = {0, 20 * 1000000L}; // 20 ms pause
 
         // only count failures outside warmup stage since server not ready
         if (req_status == ERROR) {

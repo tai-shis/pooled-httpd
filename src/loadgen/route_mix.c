@@ -9,15 +9,13 @@
  * /bimodal  23.1%     ~10.9ms
  * /api      23.1%     ~20ms
  */
-static const unsigned int WEIGHTS[ROUTE_COUNT] = {
-    [ROUTE_FAST] = 50, // values 0-49
-    [ROUTE_SLOW] = 20, // values 50-69
-    [ROUTE_BIMODAL] = 30, // values 70-99
-    [ROUTE_API] = 30, // values 100-129
-    [ROUTE_DB] = 0
-};
+static const unsigned int WEIGHTS[ROUTE_COUNT] = {[ROUTE_FAST]    = 50, // values 0-49
+                                                  [ROUTE_SLOW]    = 20, // values 50-69
+                                                  [ROUTE_BIMODAL] = 30, // values 70-99
+                                                  [ROUTE_API]     = 30, // values 100-129
+                                                  [ROUTE_DB]      = 0};
 
-route_id route_mix(unsigned int *state) { 
+route_id route_mix(unsigned int *state) {
     // get cumulative of weights
     unsigned int cumulative = 0;
     for (int i = 0; i < ROUTE_COUNT; i++) {
@@ -30,10 +28,10 @@ route_id route_mix(unsigned int *state) {
     unsigned int running_total = 0;
     for (int i = 0; i < ROUTE_COUNT; i++) {
         running_total += WEIGHTS[i];
-        if (roll < (int) running_total) {
-            return (route_id)i; 
-        }    
+        if (roll < (int)running_total) {
+            return (route_id)i;
+        }
     }
 
-    return ROUTE_UNKNOWN; 
+    return ROUTE_UNKNOWN;
 }

@@ -24,23 +24,23 @@
 /* ------------------------------------------------------------------ */
 
 typedef struct {
-    int listen_fd;
-    int port;
-    const char *part1;   /* first chunk of the reply (may be empty) */
-    size_t part1_len;
-    const char *part2;   /* optional second chunk, sent after gap_us */
-    size_t part2_len;
-    useconds_t gap_us;
-    bool hold_open;      /* accept + read request, never reply */
-    atomic_int stop;
-    atomic_int connections;
-    atomic_int bad_requests;
-    pthread_t thread;
-    bool running;
+    int         listen_fd;
+    int         port;
+    const char *part1; /* first chunk of the reply (may be empty) */
+    size_t      part1_len;
+    const char *part2; /* optional second chunk, sent after gap_us */
+    size_t      part2_len;
+    useconds_t  gap_us;
+    bool        hold_open; /* accept + read request, never reply */
+    atomic_int  stop;
+    atomic_int  connections;
+    atomic_int  bad_requests;
+    pthread_t   thread;
+    bool        running;
 } mock_server;
 
 static mock_server srv;
-static int log_fd = -1;
+static int         log_fd = -1;
 
 static const route_id WEIGHTED_ROUTES[] = {ROUTE_FAST, ROUTE_SLOW, ROUTE_BIMODAL, ROUTE_API};
 #define N_WEIGHTED (sizeof WEIGHTED_ROUTES / sizeof WEIGHTED_ROUTES[0])
@@ -50,8 +50,8 @@ static const route_id WEIGHTED_ROUTES[] = {ROUTE_FAST, ROUTE_SLOW, ROUTE_BIMODAL
 static bool is_expected_request(const char *req, size_t n) {
     for (size_t i = 0; i < N_WEIGHTED; i++) {
         char expect[256];
-        int len = snprintf(expect, sizeof expect, "GET %s HTTP/1.1\r\n\r\n",
-                           route_get(WEIGHTED_ROUTES[i])->path);
+        int  len = snprintf(expect, sizeof expect, "GET %s HTTP/1.1\r\n\r\n",
+                            route_get(WEIGHTED_ROUTES[i])->path);
         if (len > 0 && (size_t)len == n && memcmp(req, expect, n) == 0) {
             return true;
         }
@@ -79,7 +79,7 @@ static void *server_main(void *arg) {
         setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         atomic_fetch_add(&s->connections, 1);
 
-        char req[512];
+        char    req[512];
         ssize_t n = recv(c, req, sizeof req, 0);
         if (n <= 0 || !is_expected_request(req, (size_t)n)) {
             atomic_fetch_add(&s->bad_requests, 1);
@@ -105,11 +105,11 @@ static void *server_main(void *arg) {
 
 static void server_start(const char *p1, const char *p2, useconds_t gap_us, bool hold_open) {
     memset(&srv, 0, sizeof srv);
-    srv.part1 = p1;
+    srv.part1     = p1;
     srv.part1_len = p1 ? strlen(p1) : 0;
-    srv.part2 = p2;
+    srv.part2     = p2;
     srv.part2_len = p2 ? strlen(p2) : 0;
-    srv.gap_us = gap_us;
+    srv.gap_us    = gap_us;
     srv.hold_open = hold_open;
 
     srv.listen_fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -121,9 +121,9 @@ static void server_start(const char *p1, const char *p2, useconds_t gap_us, bool
 
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof addr);
-    addr.sin_family = AF_INET;
+    addr.sin_family      = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0; /* kernel picks a free port */
+    addr.sin_port        = 0; /* kernel picks a free port */
     TEST_ASSERT_EQUAL_INT(0, bind(srv.listen_fd, (struct sockaddr *)&addr, sizeof addr));
     TEST_ASSERT_EQUAL_INT(0, listen(srv.listen_fd, 128));
     socklen_t alen = sizeof addr;
@@ -146,10 +146,10 @@ static void server_stop(void) {
 
 /* a port that nothing is listening on */
 static int dead_port(void) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int                fd = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof addr);
-    addr.sin_family = AF_INET;
+    addr.sin_family      = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     bind(fd, (struct sockaddr *)&addr, sizeof addr);
     socklen_t alen = sizeof addr;
@@ -184,15 +184,15 @@ static struct timespec ts_after_ms(long ms) {
 static worker_data make_worker(int port, long run_ms, long warmup_ms) {
     worker_data w;
     memset(&w, 0, sizeof w);
-    w.seed_state = 1234;
-    w.deadline = ts_after_ms(run_ms);
-    w.cutoff = ts_after_ms(warmup_ms);
-    w.host = "127.0.0.1";
-    w.port = port;
-    w.worker_idx = 0;
-    w.rcv_timeout_ms = 2000;
-    w.snd_timeout_ms = 2000;
-    w.rq_log.log_fd = log_fd;
+    w.seed_state            = 1234;
+    w.deadline              = ts_after_ms(run_ms);
+    w.cutoff                = ts_after_ms(warmup_ms);
+    w.host                  = "127.0.0.1";
+    w.port                  = port;
+    w.worker_idx            = 0;
+    w.rcv_timeout_ms        = 2000;
+    w.snd_timeout_ms        = 2000;
+    w.rq_log.log_fd         = log_fd;
     w.rq_log.copy_to_stderr = false;
     return w;
 }
@@ -215,9 +215,9 @@ static void run_worker(worker_data *w, int watchdog_s) {
 /* counts '\n' in the log file; copies the first line into first (if non-NULL) */
 static int read_log(char *first, size_t cap) {
     lseek(log_fd, 0, SEEK_SET);
-    int lines = 0;
-    size_t fl = 0;
-    char buf[4096];
+    int     lines = 0;
+    size_t  fl    = 0;
+    char    buf[4096];
     ssize_t n;
     while ((n = read(log_fd, buf, sizeof buf)) > 0) {
         for (ssize_t i = 0; i < n; i++) {
@@ -237,7 +237,7 @@ static int read_log(char *first, size_t cap) {
 void setUp(void) {
     memset(&srv, 0, sizeof srv);
     char tmpl[] = "/tmp/loadgen_test_XXXXXX";
-    log_fd = mkstemp(tmpl);
+    log_fd      = mkstemp(tmpl);
     TEST_ASSERT_TRUE(log_fd >= 0);
     unlink(tmpl);
 }
@@ -274,8 +274,8 @@ void test_worker_200_replies_counted_as_successes(void) {
  * not show up as a failure, and the worker must stop near the deadline. */
 void test_worker_clean_run_reports_no_failures_and_stops_at_deadline(void) {
     server_start(OK_REPLY, NULL, 0, false);
-    worker_data w = make_worker(srv.port, 500, 0);
-    long start = now_ms();
+    worker_data w     = make_worker(srv.port, 500, 0);
+    long        start = now_ms();
     run_worker(&w, 5);
     long elapsed = now_ms() - start;
     server_stop();
@@ -352,7 +352,7 @@ void test_worker_status_line_split_across_packets(void) {
 void test_worker_large_response_body(void) {
     static char big[20100];
     const char *head = "HTTP/1.1 200 OK\r\n\r\n";
-    size_t hl = strlen(head);
+    size_t      hl   = strlen(head);
     memcpy(big, head, hl);
     memset(big + hl, 'x', 20000);
     big[hl + 20000] = '\0';
@@ -370,10 +370,10 @@ void test_worker_large_response_body(void) {
  * cut the request off, and the worker must give up rather than hang. */
 void test_worker_gives_up_when_server_never_replies(void) {
     server_start(NULL, NULL, 0, true);
-    worker_data w = make_worker(srv.port, 2000, 0);
+    worker_data w    = make_worker(srv.port, 2000, 0);
     w.rcv_timeout_ms = 300;
     w.snd_timeout_ms = 300;
-    long start = now_ms();
+    long start       = now_ms();
     run_worker(&w, 6);
     long elapsed = now_ms() - start;
     server_stop();
@@ -385,8 +385,8 @@ void test_worker_gives_up_when_server_never_replies(void) {
 
 /* Nothing listening: connect fails, worker stops immediately as a failure. */
 void test_worker_retries_until_deadline_when_server_unreachable(void) {
-    worker_data w = make_worker(dead_port(), 1000, 0);
-    long start = now_ms();
+    worker_data w     = make_worker(dead_port(), 1000, 0);
+    long        start = now_ms();
     run_worker(&w, 5);
     long elapsed = now_ms() - start;
 
@@ -394,18 +394,18 @@ void test_worker_retries_until_deadline_when_server_unreachable(void) {
     TEST_ASSERT_LESS_THAN_INT(1500, (int)elapsed);
     TEST_ASSERT_EQUAL_INT(0, w.results.successes);
     TEST_ASSERT_GREATER_OR_EQUAL_INT(10, w.results.failures);
-    TEST_ASSERT_LESS_OR_EQUAL_INT(60, w.results.failures);  /* ~50 at 20 ms pause */
+    TEST_ASSERT_LESS_OR_EQUAL_INT(60, w.results.failures); /* ~50 at 20 ms pause */
 }
 
 /* Host that is not a valid IPv4 literal must be rejected, not crash. */
 void test_worker_invalid_host_string_retries_without_crashing(void) {
     worker_data w = make_worker(80, 400, 0);
-    w.host = "not.an.ip";
+    w.host        = "not.an.ip";
     run_worker(&w, 5);
 
     TEST_ASSERT_EQUAL_INT(0, w.results.successes);
     TEST_ASSERT_GREATER_OR_EQUAL_INT(5, w.results.failures);
-    TEST_ASSERT_LESS_OR_EQUAL_INT(25, w.results.failures);  /* ~20 at 20 ms pause */
+    TEST_ASSERT_LESS_OR_EQUAL_INT(25, w.results.failures); /* ~20 at 20 ms pause */
 }
 
 /* Deadline already in the past: no request may be sent at all. */
@@ -455,15 +455,15 @@ void test_worker_logs_one_well_formed_line_per_request(void) {
     server_stop();
 
     char first[256];
-    int lines = read_log(first, sizeof first);
+    int  lines = read_log(first, sizeof first);
     TEST_ASSERT_GREATER_THAN_INT(0, lines);
     TEST_ASSERT_EQUAL_INT(atomic_load(&srv.connections), lines);
 
-    char path[64];
+    char   path[64];
     double latency = -1;
-    int status = 0;
-    TEST_ASSERT_EQUAL_INT(3, sscanf(first, "route=%63s latency_ms=%lf status=%d",
-                                    path, &latency, &status));
+    int    status  = 0;
+    TEST_ASSERT_EQUAL_INT(
+        3, sscanf(first, "route=%63s latency_ms=%lf status=%d", path, &latency, &status));
     TEST_ASSERT_TRUE(is_weighted_path(path));
     TEST_ASSERT_TRUE(latency >= 0.0 && latency < 500.0);
     TEST_ASSERT_EQUAL_INT(200, status);
@@ -472,7 +472,7 @@ void test_worker_logs_one_well_formed_line_per_request(void) {
 /* With file logging disabled the worker must still run and count results. */
 void test_worker_runs_with_file_logging_disabled(void) {
     server_start(OK_REPLY, NULL, 0, false);
-    worker_data w = make_worker(srv.port, 400, 0);
+    worker_data w   = make_worker(srv.port, 400, 0);
     w.rq_log.log_fd = NO_FILE_LOGGING;
     run_worker(&w, 5);
     server_stop();

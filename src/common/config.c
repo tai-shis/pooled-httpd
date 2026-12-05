@@ -171,9 +171,9 @@ static void set_config_defaults(config *cfg) {
     cfg->w     = 1.0;
     cfg->seed  = 1;
 
-    cfg->host = "127.0.0.1";
+    cfg->host        = "127.0.0.1";
     cfg->connections = 8; // 2*num_threads
-    cfg->duration_s = 15;
+    cfg->duration_s  = 15;
 
     // timeouts - 5000ms (5s) default
     cfg->rcv_timeout_ms = 5000;
