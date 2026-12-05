@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <limits.h>
+#include <stdbool.h>
 
 static int parse_long(const char *str, int low, int high, long *out_num) {
     char *end;
@@ -18,6 +19,78 @@ static int parse_long(const char *str, int low, int high, long *out_num) {
     // valid input so set it and return success
     *out_num = value;
     return 0;
+}
+
+/**
+ * @brief Finds a route by its path without the leading slash, for example "fast".
+ *
+ * @return the matching route, or ROUTE_UNKNOWN if no route matches.
+ */
+static route_id route_from_name(const char *name) {
+    for (int id = 0; id < ROUTE_COUNT; id++) {
+        if (strcmp(name, route_get((route_id)id)->path + 1) == 0) {
+            return (route_id)id;
+        }
+    }
+    return ROUTE_UNKNOWN;
+}
+
+/**
+ * @brief Parses a list like "fast=50,slow=20" into one weight per route.
+ * Routes not named get weight 0. weights is left unchanged on error.
+ *
+ * @return SUCCESS, or ERROR if a pair is malformed, a name is unknown or
+ * repeated, a weight is out of range, or every weight is 0.
+ */
+static int parse_route_weights(const char *text, unsigned int weights[ROUTE_COUNT]) {
+    if (strlen(text) >= MAX_WEIGHTS_LENGTH) {
+        return ERROR;
+    }
+
+    char copy[MAX_WEIGHTS_LENGTH];
+    strcpy(copy, text);
+
+    unsigned int parsed[ROUTE_COUNT] = {0};
+    bool         seen[ROUTE_COUNT]   = {false};
+    unsigned int total               = 0;
+
+    char *pair = copy;
+    while (pair != NULL) {
+        char *next = strchr(pair, ',');
+        if (next != NULL) {
+            *next = '\0';
+            next++;
+        }
+
+        char *equals = strchr(pair, '=');
+        if (equals == NULL) {
+            return ERROR;
+        }
+        *equals = '\0';
+
+        route_id route = route_from_name(pair);
+        if (route == ROUTE_UNKNOWN || seen[route]) {
+            return ERROR;
+        }
+
+        long weight;
+        if (parse_long(equals + 1, 0, MAX_ROUTE_WEIGHT, &weight) == ERROR) {
+            return ERROR;
+        }
+
+        seen[route]   = true;
+        parsed[route] = (unsigned int)weight;
+        total += (unsigned int)weight;
+
+        pair = next;
+    }
+
+    if (total == 0) {
+        return ERROR;
+    }
+
+    memcpy(weights, parsed, sizeof parsed);
+    return SUCCESS;
 }
 
 static int parse_double(const char *str, double low, double high, double *out_num) {
@@ -136,6 +209,17 @@ static int set_config_options(int argc, char **argv, config *cfg, const struct o
             }
             cfg->connections = (int)l_val;
             break;
+        case 'W': // this is only for load generator
+            if (parse_route_weights(optarg, cfg->route_weights) == ERROR) {
+                return INVALID_ROUTE_WEIGHTS;
+            }
+            break;
+        case 'D': // this is only for load generator
+            if (parse_long(optarg, MIN_DURATION_S, MAX_DURATION_S, &l_val) == ERROR) {
+                return DURATION_OOB;
+            }
+            cfg->duration_s = (int)l_val;
+            break;
         default:
             // Junk input, invalid flags
             return MALFORMED_ARGS;
@@ -173,7 +257,13 @@ static void set_config_defaults(config *cfg) {
 
     cfg->host        = "127.0.0.1";
     cfg->connections = 8; // 2*num_threads
-    cfg->duration_s  = 15;
+    cfg->duration_s  = 20;
+
+    // route weights, routes left out stay 0 from the memset
+    cfg->route_weights[ROUTE_FAST]    = 50;
+    cfg->route_weights[ROUTE_SLOW]    = 20;
+    cfg->route_weights[ROUTE_BIMODAL] = 30;
+    cfg->route_weights[ROUTE_API]     = 30;
 
     // timeouts - 5000ms (5s) default
     cfg->rcv_timeout_ms = 5000;
@@ -205,6 +295,8 @@ int config_parse(config *cfg, int argc, char **argv) {
                                             {"quiet", no_argument, 0, 'q'},
                                             {"no-stats", no_argument, 0, 'N'},
                                             {"connections", required_argument, 0, 'C'},
+                                            {"weights", required_argument, 0, 'W'},
+                                            {"duration", required_argument, 0, 'D'},
                                             {0, 0, 0, 0}};
 
     int status = set_config_options(argc, argv, cfg, options);
@@ -222,6 +314,11 @@ void print_config(const config *cfg, FILE *out) {
             cfg->model == MODEL_POOL ? "pool" : "thread-per-request");
     fprintf(out, "\tconnections    = %d\n", cfg->connections);
     fprintf(out, "\tduration       = %d\n", cfg->duration_s);
+    fprintf(out, "\troute_weights  =");
+    for (int id = 0; id < ROUTE_COUNT; id++) {
+        fprintf(out, " %s=%u", route_get((route_id)id)->path + 1, cfg->route_weights[id]);
+    }
+    fprintf(out, "\n");
     fprintf(out, "\talpha          = %.2f\n", cfg->alpha);
     fprintf(out, "\tw              = %.2f\n", cfg->w);
     fprintf(out, "\tseed           = %u\n", cfg->seed);

@@ -184,6 +184,10 @@ static struct timespec ts_after_ms(long ms) {
     return ts;
 }
 
+/* Same weights as the config default (fast=50,slow=20,bimodal=30,api=30). */
+static const unsigned int TEST_WEIGHTS[ROUTE_COUNT] = {
+    [ROUTE_FAST] = 50, [ROUTE_SLOW] = 20, [ROUTE_BIMODAL] = 30, [ROUTE_API] = 30};
+
 static worker_data make_worker(int port, long run_ms, long warmup_ms) {
     worker_data w;
     memset(&w, 0, sizeof w);
@@ -195,6 +199,7 @@ static worker_data make_worker(int port, long run_ms, long warmup_ms) {
     w.worker_idx            = 0;
     w.rcv_timeout_ms        = 2000;
     w.snd_timeout_ms        = 2000;
+    w.route_weights         = TEST_WEIGHTS;
     w.rq_log.log_fd         = log_fd;
     w.rq_log.copy_to_stderr = false;
     return w;

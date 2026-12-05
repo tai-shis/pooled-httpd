@@ -85,6 +85,12 @@ static void assert_defaults(const config *cfg) {
     TEST_ASSERT_EQUAL_STRING("server.log", cfg->log_path);
     TEST_ASSERT_EQUAL_INT(0, cfg->quiet);
     TEST_ASSERT_EQUAL_INT(1, cfg->stats_enabled);
+    TEST_ASSERT_EQUAL_INT(20, cfg->duration_s);
+    TEST_ASSERT_EQUAL_UINT(50u, cfg->route_weights[ROUTE_FAST]);
+    TEST_ASSERT_EQUAL_UINT(20u, cfg->route_weights[ROUTE_SLOW]);
+    TEST_ASSERT_EQUAL_UINT(30u, cfg->route_weights[ROUTE_BIMODAL]);
+    TEST_ASSERT_EQUAL_UINT(30u, cfg->route_weights[ROUTE_API]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg->route_weights[ROUTE_DB]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -206,6 +212,47 @@ void test_no_stats_flag(void) {
     TEST_ASSERT_EQUAL_INT(0, cfg.stats_enabled);
 }
 
+void test_weights_flag(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--weights", "fast=50,slow=20,bimodal=30");
+    TEST_ASSERT_EQUAL_UINT(50u, cfg.route_weights[ROUTE_FAST]);
+    TEST_ASSERT_EQUAL_UINT(20u, cfg.route_weights[ROUTE_SLOW]);
+    TEST_ASSERT_EQUAL_UINT(30u, cfg.route_weights[ROUTE_BIMODAL]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_API]); /* left out, so 0 */
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_DB]);
+}
+
+void test_weights_single_route(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--weights", "api=1");
+    TEST_ASSERT_EQUAL_UINT(1u, cfg.route_weights[ROUTE_API]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_FAST]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_SLOW]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_BIMODAL]);
+}
+
+void test_weights_order_and_zero_entries(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--weights", "db=0,api=5,fast=0,slow=2");
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_FAST]);
+    TEST_ASSERT_EQUAL_UINT(2u, cfg.route_weights[ROUTE_SLOW]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_BIMODAL]);
+    TEST_ASSERT_EQUAL_UINT(5u, cfg.route_weights[ROUTE_API]);
+    TEST_ASSERT_EQUAL_UINT(0u, cfg.route_weights[ROUTE_DB]);
+}
+
+void test_duration_flag(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--duration", "30");
+    TEST_ASSERT_EQUAL_INT(30, cfg.duration_s);
+}
+
+void test_connections_flag(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--connections", "256");
+    TEST_ASSERT_EQUAL_INT(256, cfg.connections);
+}
+
 void test_equals_syntax(void) {
     config cfg;
     EXPECT_OK(&cfg, "--threads=6", "--policy=priority", "--alpha=0.1");
@@ -305,6 +352,22 @@ void test_timeout_boundaries_accepted(void) {
     EXPECT_OK(&cfg, "--receive", num(MAX_WAIT), "--send", num(MAX_WAIT));
     TEST_ASSERT_EQUAL_INT(MAX_WAIT, cfg.rcv_timeout_ms);
     TEST_ASSERT_EQUAL_INT(MAX_WAIT, cfg.snd_timeout_ms);
+}
+
+void test_duration_boundaries_accepted(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--duration", num(MIN_DURATION_S));
+    TEST_ASSERT_EQUAL_INT(MIN_DURATION_S, cfg.duration_s);
+    EXPECT_OK(&cfg, "--duration", num(MAX_DURATION_S));
+    TEST_ASSERT_EQUAL_INT(MAX_DURATION_S, cfg.duration_s);
+}
+
+void test_connections_boundaries_accepted(void) {
+    config cfg;
+    EXPECT_OK(&cfg, "--connections", "1");
+    TEST_ASSERT_EQUAL_INT(1, cfg.connections);
+    EXPECT_OK(&cfg, "--connections", num(MAX_CONNECTIONS));
+    TEST_ASSERT_EQUAL_INT(MAX_CONNECTIONS, cfg.connections);
 }
 
 void test_logpath_length_boundary_accepted(void) {
@@ -434,6 +497,65 @@ void test_logpath_too_long_rejected(void) {
     EXPECT_ERR(LOGPATH_TOO_LONG, "--logpath", path);
 }
 
+void test_weights_boundaries_accepted(void) {
+    config cfg;
+    char   text[64];
+    snprintf(text, sizeof text, "fast=%d", MAX_ROUTE_WEIGHT);
+    EXPECT_OK(&cfg, "--weights", text);
+    TEST_ASSERT_EQUAL_UINT((unsigned)MAX_ROUTE_WEIGHT, cfg.route_weights[ROUTE_FAST]);
+}
+
+void test_invalid_weights_rejected(void) {
+    char too_big[64];
+    snprintf(too_big, sizeof too_big, "fast=%d", MAX_ROUTE_WEIGHT + 1);
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", too_big);
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "");
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast");           /* no = */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=");          /* no weight */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "=50");            /* no name */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "bogus=50");       /* unknown route */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "/fast=50");       /* name has no slash */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "FAST=50");        /* case-sensitive */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=50,fast=1"); /* repeated */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=-1");
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=1.5");
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=5x");
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=50,");        /* trailing comma */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", ",fast=50");        /* leading comma */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=50,,slow=1"); /* empty pair */
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", "fast=0,slow=0");   /* total is 0 */
+}
+
+void test_weights_too_long_rejected(void) {
+    static char text[MAX_WEIGHTS_LENGTH + 1];
+    memset(text, 'a', MAX_WEIGHTS_LENGTH);
+    text[MAX_WEIGHTS_LENGTH] = '\0';
+    EXPECT_ERR(INVALID_ROUTE_WEIGHTS, "--weights", text);
+}
+
+void test_rejected_weights_leave_config_default(void) {
+    char  *argv[] = {"loadgen", "--weights", "fast=1,bogus=2", NULL};
+    config cfg;
+    TEST_ASSERT_EQUAL_INT(INVALID_ROUTE_WEIGHTS, config_parse(&cfg, 3, argv));
+    TEST_ASSERT_EQUAL_UINT(50u, cfg.route_weights[ROUTE_FAST]); /* not partly overwritten */
+}
+
+void test_duration_rejected(void) {
+    EXPECT_ERR(DURATION_OOB, "--duration", num((long)MIN_DURATION_S - 1));
+    EXPECT_ERR(DURATION_OOB, "--duration", num((long)WARMUP_TIME_SEC)); /* nothing measured */
+    EXPECT_ERR(DURATION_OOB, "--duration", num((long)MAX_DURATION_S + 1));
+    EXPECT_ERR(DURATION_OOB, "--duration", "0");
+    EXPECT_ERR(DURATION_OOB, "--duration", "abc");
+    EXPECT_ERR(DURATION_OOB, "--duration", "");
+    EXPECT_ERR(DURATION_OOB, "--duration", "20s");
+}
+
+void test_connections_rejected(void) {
+    EXPECT_ERR(INVALID_CONNECTION_COUNT, "--connections", "0");
+    EXPECT_ERR(INVALID_CONNECTION_COUNT, "--connections", num((long)MAX_CONNECTIONS + 1));
+    EXPECT_ERR(INVALID_CONNECTION_COUNT, "--connections", "abc");
+}
+
 void test_unknown_flag_rejected(void) {
     EXPECT_ERR(MALFORMED_ARGS, "--bogus");
     EXPECT_ERR(MALFORMED_ARGS, "--bogus", "1");
@@ -479,6 +601,11 @@ int main(void) {
     RUN_TEST(test_logpath_flag);
     RUN_TEST(test_quiet_flag);
     RUN_TEST(test_no_stats_flag);
+    RUN_TEST(test_weights_flag);
+    RUN_TEST(test_weights_single_route);
+    RUN_TEST(test_weights_order_and_zero_entries);
+    RUN_TEST(test_duration_flag);
+    RUN_TEST(test_connections_flag);
     RUN_TEST(test_equals_syntax);
     RUN_TEST(test_all_flags_together);
     RUN_TEST(test_flag_order_does_not_matter);
@@ -491,6 +618,8 @@ int main(void) {
     RUN_TEST(test_w_boundaries_accepted);
     RUN_TEST(test_seed_boundaries_accepted);
     RUN_TEST(test_timeout_boundaries_accepted);
+    RUN_TEST(test_duration_boundaries_accepted);
+    RUN_TEST(test_connections_boundaries_accepted);
     RUN_TEST(test_logpath_length_boundary_accepted);
 
     /* rejected values */
@@ -507,6 +636,12 @@ int main(void) {
     RUN_TEST(test_receive_timeout_rejected);
     RUN_TEST(test_send_timeout_rejected);
     RUN_TEST(test_logpath_too_long_rejected);
+    RUN_TEST(test_weights_boundaries_accepted);
+    RUN_TEST(test_invalid_weights_rejected);
+    RUN_TEST(test_weights_too_long_rejected);
+    RUN_TEST(test_rejected_weights_leave_config_default);
+    RUN_TEST(test_duration_rejected);
+    RUN_TEST(test_connections_rejected);
 
     /* rejected command lines */
     RUN_TEST(test_unknown_flag_rejected);

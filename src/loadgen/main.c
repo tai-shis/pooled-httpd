@@ -9,7 +9,6 @@
 #include "../common/include/config.h"
 #include "../common/include/errprint.h"
 
-#define WARMUP_TIME_SEC 5
 #define HOST "127.0.0.1" // localhost - default loopback IP
 #define DURATION_S 60    // total duration the server is active with loadgen
 
@@ -74,6 +73,7 @@ int main(int argc, char *argv[]) {
         w->worker_idx     = i;
         w->rcv_timeout_ms = cfg.rcv_timeout_ms;
         w->snd_timeout_ms = cfg.snd_timeout_ms;
+        w->route_weights  = cfg.route_weights;
 
         // start the thread
         int t_status = pthread_create(&thread_ids[i], NULL, worker_run, w);
