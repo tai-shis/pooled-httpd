@@ -1,18 +1,16 @@
 #include "serve.h"
 #include "commonlib.h"
 #include "constants.h"
+#include "http_io.h"
 #include "net_io.h"
+#include "request_parse.h"
 #include "routes.h"
 #include "serverlib.h"
 
-#include <errno.h>
 #include <stdbool.h>
-#include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
-
-#define REJECT_DRAIN_SIZE 512
 
 /* recorded times for a request */
 typedef struct {
@@ -64,25 +62,94 @@ static int64_t get_prediction_error_ns(service_time *service_times, route_id rou
     return error_ns < 0 ? -error_ns : error_ns;
 }
 
-/* Reads and throws away the request. The response does not depend on it yet. */
-static void consume_request(int fd) {
-    char   request[2048];
-    size_t length = 0;
-
-    while (length < sizeof request - 1) {
-        ssize_t received = recv(fd, request + length, sizeof request - 1 - length, 0);
-        if (received < 0 && errno == EINTR) {
-            continue;
-        }
-        if (received <= 0) {
-            return;
-        }
-        length += (size_t)received;
-        request[length] = '\0';
-        if (strstr(request, "\r\n\r\n")) {
-            return;
-        }
+static int get_read_failure_status_code(read_status status) {
+    switch (status) {
+    case READ_TIMEOUT:
+        return HTTP_REQUEST_TIMEOUT;
+    case READ_TOO_LONG:
+        return HTTP_BAD_REQUEST;
+    default:
+        return STATUS_NO_RESPONSE; // READ_CLOSED or READ_ERROR: the client is gone
     }
+}
+
+static int get_parse_status_code(request_status status) {
+    switch (status) {
+    case REQ_OK:
+        return HTTP_OK;
+    case REQ_NOT_FOUND:
+        return HTTP_NOT_FOUND;
+    case REQ_NOT_ALLOWED:
+        return HTTP_METHOD_NOT_ALLOWED;
+    default:
+        return HTTP_BAD_REQUEST;
+    }
+}
+
+void read_request_route(queue_item *item, int receive_timeout_ms) {
+    char request[REQUEST_BUFFER_SIZE];
+
+    item->route = ROUTE_UNKNOWN;
+    set_receive_timeout(item->fd, receive_timeout_ms);
+
+    read_status read_result = read_request(item->fd, request, sizeof request);
+    if (read_result != READ_OK) {
+        item->status_code = get_read_failure_status_code(read_result);
+        return;
+    }
+
+    route_id       route        = ROUTE_UNKNOWN;
+    request_status parse_result = request_parse(request, &route);
+    item->status_code           = get_parse_status_code(parse_result);
+    if (parse_result == REQ_OK) {
+        item->route = route;
+    }
+}
+
+static void send_status_response(int fd, int status_code) {
+    switch (status_code) {
+    case HTTP_OK:
+        send_plain_response(fd, HTTP_OK, "OK", "ok\n");
+        return;
+    case HTTP_BAD_REQUEST:
+        send_plain_response(fd, HTTP_BAD_REQUEST, "Bad Request", "bad request\n");
+        return;
+    case HTTP_NOT_FOUND:
+        send_plain_response(fd, HTTP_NOT_FOUND, "Not Found", "not found\n");
+        return;
+    case HTTP_METHOD_NOT_ALLOWED:
+        send_plain_response(fd, HTTP_METHOD_NOT_ALLOWED, "Method Not Allowed",
+                            "method not allowed\n");
+        return;
+    case HTTP_REQUEST_TIMEOUT:
+        send_plain_response(fd, HTTP_REQUEST_TIMEOUT, "Request Timeout", "request timeout\n");
+        return;
+    default:
+        return; // STATUS_NO_RESPONSE: there is no client left to answer
+    }
+}
+
+/* Closing with request bytes still unread makes the kernel reset the connection, and the client
+ * can lose the response. Discard what has already arrived, without waiting for the rest, then 
+ * close. */
+static void close_connection(int fd) {
+    char unread[UNREAD_DRAIN_SIZE];
+    while (recv(fd, unread, sizeof unread, MSG_DONTWAIT) > 0) {
+        // discard
+    }
+    close(fd);
+}
+
+static void set_route(const serve_probe *probe, route_id route) {
+    if (probe && probe->route) {
+        atomic_store(probe->route, route);
+    }
+}
+
+static void run_route(route_id route, unsigned *seed, const serve_probe *probe) {
+    const route_info *info = route_get(route);
+    set_state(probe, info->kind == ROUTE_KIND_SLEEP ? WORKER_BLOCKED : WORKER_RUNNING);
+    service_route(route, seed);
 }
 
 int64_t serve_request(const serve_context *context, const queue_item *item, unsigned *seed,
@@ -96,50 +163,41 @@ int64_t serve_request(const serve_context *context, const queue_item *item, unsi
     }
 
     set_send_timeout(item->fd, context->send_timeout_ms);
-    set_receive_timeout(item->fd, context->receive_timeout_ms);
 
-    const route_info *info = route_get(item->route);
-
-    if (info) {
-        set_state(probe, info->kind == ROUTE_KIND_SLEEP ? WORKER_BLOCKED : WORKER_RUNNING);
-        service_route(item->route, seed);
-
+    queue_item request = *item;
+    if (request.status_code == STATUS_NOT_READ) {
         set_state(probe, WORKER_BLOCKED);
-        consume_request(item->fd);
-        send_plain_response(item->fd, 200, "OK", "ok\n");
-    } else {
-        set_state(probe, WORKER_BLOCKED);
-        consume_request(item->fd);
-        send_plain_response(item->fd, 404, "Not Found", "not found\n");
+        read_request_route(&request, context->receive_timeout_ms);
     }
+    set_route(probe, request.route);
+
+    bool is_valid_request = request.status_code == HTTP_OK;
+    if (is_valid_request) {
+        run_route(request.route, seed, probe);
+    }
+
+    set_state(probe, WORKER_BLOCKED);
+    send_status_response(request.fd, request.status_code);
     set_state(probe, WORKER_RUNNING);
 
-    close(item->fd); /* always, even if the send failed */
+    close_connection(request.fd); /* always, even if the send failed */
 
     read_clocks(&times.done, &times.done_cpu, measuring);
 
     int64_t service_ns          = get_elapsed_ns(&times.dequeue, &times.done);
     int64_t prediction_error_ns = 0;
-    if (info) {
+    if (is_valid_request) {
         prediction_error_ns =
-            get_prediction_error_ns(context->service_times, item->route, service_ns);
-        service_time_update(context->service_times, item->route, (double)service_ns / NS_PER_S);
+            get_prediction_error_ns(context->service_times, request.route, service_ns);
+        service_time_update(context->service_times, request.route, (double)service_ns / NS_PER_S);
     }
-    record_request(context->server_stats, item, &times, prediction_error_ns);
+    record_request(context->server_stats, &request, &times, prediction_error_ns);
 
     return service_ns;
 }
 
 void reject_connection(int fd, int send_timeout_ms) {
-    char junk[REJECT_DRAIN_SIZE];
-
     set_send_timeout(fd, send_timeout_ms);
     send_plain_response(fd, 503, "Service Unavailable", "service unavailable\n");
-
-    // Closing with request bytes still unread makes the kernel reset the connection, and the
-    // client can lose the 503. Take what has already arrived, without waiting for the rest.
-    while (recv(fd, junk, sizeof junk, MSG_DONTWAIT) > 0) {
-        // discard
-    }
-    close(fd);
+    close_connection(fd);
 }

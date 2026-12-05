@@ -33,7 +33,9 @@ typedef struct {
     service_time *service_times;
     stats        *server_stats; /* NULL when stats are off */
     full_policy   full;
+    queue_policy  policy;
     double        w;
+    int           receive_timeout_ms;
     int           send_timeout_ms;
 } acceptor_context;
 
@@ -56,15 +58,17 @@ static queue_status push_connection(const acceptor_context *acceptor, queue_item
     return queue_push(acceptor->q, item, lock_wait);
 }
 
-/* Pool model: the acceptor hands the connection to a worker through the queue. */
+/* Pool model: the acceptor hands the connection to a worker through the queue. The priority
+ * queue orders by route, so in priority mode the acceptor reads the request first. A slow client
+ * delays other accepts by up to the receive timeout. */
 static void enqueue_connection(const acceptor_context *acceptor, int fd) {
-    route_id   route = ROUTE_FAST; /* placeholder until the request is parsed */
-    queue_item item  = {
-        .fd      = fd,
-        .route   = route,
-        .cost_ns = get_cost_ns(acceptor, route),
-    };
+    queue_item item = {.fd = fd, .route = ROUTE_UNKNOWN, .status_code = STATUS_NOT_READ};
     clock_gettime(CLOCK_MONOTONIC, &item.accept_time);
+
+    if (acceptor->policy == QUEUE_PRIORITY) {
+        read_request_route(&item, acceptor->receive_timeout_ms);
+    }
+    item.cost_ns = get_cost_ns(acceptor, item.route); /* 0 for ROUTE_UNKNOWN */
 
     queue_lock_wait  lock_wait;
     queue_lock_wait *lock_wait_out = acceptor->server_stats ? &lock_wait : NULL;
@@ -183,13 +187,15 @@ int main(int argc, char **argv) {
     }
 
     acceptor = (acceptor_context){
-        .q               = q,
-        .threads         = threads,
-        .service_times   = service_times,
-        .server_stats    = server_stats,
-        .full            = server_config.full,
-        .w               = server_config.w,
-        .send_timeout_ms = server_config.snd_timeout_ms,
+        .q                  = q,
+        .threads            = threads,
+        .service_times      = service_times,
+        .server_stats       = server_stats,
+        .full               = server_config.full,
+        .policy             = server_config.policy,
+        .w                  = server_config.w,
+        .receive_timeout_ms = server_config.rcv_timeout_ms,
+        .send_timeout_ms    = server_config.snd_timeout_ms,
     };
     exit_code = accept_loop(listen_fd, &g_stop, handle_connection, &acceptor) == 0 ? 0 : 1;
 
