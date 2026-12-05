@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #include "config.h"
 #include "constants.h"
 #include "errprint.h"
@@ -95,6 +96,18 @@ static void handle_connection(int fd, void *ctx) {
     } else {
         enqueue_connection(acceptor, fd);
     }
+}
+
+/* Prints r_usage  */
+static void print_rusage() {
+    struct rusage usage;
+    int ru_status = getrusage(RUSAGE_SELF, &usage);
+    if (ru_status == ERROR) {
+        return;
+    }
+
+    fprintf(stderr, "Voluntary Context Switches: %ld\n", usage.ru_nvcsw);
+    fprintf(stderr, "Involuntary Context Switches: %ld\n", usage.ru_nivcsw);
 }
 
 int main(int argc, char **argv) {
@@ -204,5 +217,6 @@ cleanup:
     service_time_destroy(service_times);
     free_stats(server_stats); /* after pool_stop: no worker can still record */
     signals_close();
+    print_rusage();
     return exit_code;
 }
