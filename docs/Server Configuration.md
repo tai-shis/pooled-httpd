@@ -64,3 +64,54 @@ Fully specified run for an experiment preset:
          --alpha 0.3 --w 1 --seed 42 --receive 2000 --send 2000 \
          --logpath e3_priority.log
 ```
+# Load Generator Flags
+
+Usage:
+
+```
+./loadgen [--flag value | --flag=value] ...
+```
+
+`./loadgen` uses the same flag parser as `./server`. It uses `--port`, `--seed`, `--receive`, `--send`, `--logpath`, and `--quiet` from the table above, and the flags below. Each program accepts the other program's flags and ignores them.
+
+| Flag | Takes | Valid values | Default | Error if invalid |
+|---|---|---|---|---|
+| `--connections` | integer | 1 to 1024 | `8` | `INVALID_CONNECTION_COUNT` (-15) |
+| `--duration` | integer (s) | 6 to 3600 | `20` | `DURATION_OOB` (-17) |
+| `--weights` | list | `name=weight` pairs, separated by commas | `fast=50,slow=20,bimodal=30,api=30` | `INVALID_ROUTE_WEIGHTS` (-16) |
+
+`--duration` includes the 5-second warm-up. The load generator does not log requests during warm-up, so the minimum of 6 gives at least 1 measured second.
+
+`--weights` rules:
+- Names are the route paths without the slash: `fast`, `slow`, `bimodal`, `api`, `db`.
+- Each weight is an integer from 0 to 1000. A route gets requests in proportion to its weight.
+- A route that is not in the list gets weight 0.
+- Each name can occur one time only. The total of the weights must be more than 0.
+- The full value can have a maximum of 255 characters.
+
+## Load generator examples
+
+Defaults (8 connections, 20 seconds, all four main routes):
+
+```bash
+./loadgen
+```
+
+CPU-heavy mix with 32 connections, for E2:
+
+```bash
+./loadgen --connections 32 --weights fast=50,slow=20
+```
+
+Sleep-only mix, for E2:
+
+```bash
+./loadgen --connections 32 --weights api=1
+```
+
+Full run with its own log file:
+
+```bash
+./loadgen --port 9090 --connections 16 --duration 30 --seed 42 \
+          --weights fast=50,slow=20,bimodal=30 --logpath e3_loadgen.log --quiet
+```
