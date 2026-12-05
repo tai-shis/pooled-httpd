@@ -68,6 +68,8 @@ def sd(row, column):
 
 
 def line(axis, rows, x_values, column, label, color, marker):
+    if not rows:
+        return
     axis.errorbar(
         x_values,
         [number(row, column) for row in rows],
@@ -184,7 +186,8 @@ def plot_e1(rows, figure):
 
 def plot_e2(rows, figure):
     cpu, sleep = split(rows, "cpu_t"), split(rows, "sleep_t")
-    x_values = [row["_x"] for row in cpu]
+    # An unfinished run can leave one mix shorter than the other.
+    x_values = sorted({row["_x"] for row in cpu + sleep})
     panels = [
         ("throughput_ok_rps", "Throughput (200 responses/s)"),
         ("service_minus_cpu_ms", "Service time minus CPU time (ms)"),
@@ -194,8 +197,8 @@ def plot_e2(rows, figure):
     panels = [panel for panel in panels if any(row.get(panel[0]) for row in rows)]
     axes = figure.subplots(1, len(panels))
     for axis, (column, title) in zip(axes, panels):
-        line(axis, cpu, x_values, column, "CPU-heavy (fast, slow)", BLUE, "o")
-        line(axis, sleep, x_values, column, "sleep-heavy (api)", ORANGE, "s")
+        line(axis, cpu, [row["_x"] for row in cpu], column, "CPU-heavy (fast, slow)", BLUE, "o")
+        line(axis, sleep, [row["_x"] for row in sleep], column, "sleep-heavy (api)", ORANGE, "s")
         axis.set_title(title)
         power_of_two_axis(axis, x_values, "Pool size (threads), server on 1 core")
         axis.set_ylim(bottom=0)
@@ -335,6 +338,9 @@ def main():
         experiment = results_dir.name.split("-")[0]
         if experiment not in PLOTTERS:
             print(f"plot: skipping {results_dir}, no graph for '{experiment}'")
+            continue
+        if not (results_dir / "summary.csv").exists():
+            print(f"plot: skipping {results_dir}, it has no summary.csv")
             continue
         plotter, size = PLOTTERS[experiment]
         figure = plt.figure(figsize=size, layout="constrained")

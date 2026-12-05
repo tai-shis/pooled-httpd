@@ -214,11 +214,19 @@ def main():
     run_rows, summary_rows = [], []
     for variant in variants:
         run_dirs = sorted((results_dir / variant).glob("run*"), key=lambda p: int(p.name[3:]))
-        runs = [summarize_run(run_dir) for run_dir in run_dirs]
+        # run.sh writes run.env last, so a run without it was stopped partway.
+        unfinished = [run_dir for run_dir in run_dirs if not (run_dir / "run.env").exists()]
+        for run_dir in unfinished:
+            print(f"summarize: skipping {run_dir}, it did not finish", file=sys.stderr)
+        runs = [summarize_run(run_dir) for run_dir in run_dirs if run_dir not in unfinished]
         if not runs:
             continue
         run_rows.extend(runs)
         summary_rows.append(average_runs(variant, runs))
+
+    if not run_rows:
+        print(f"summarize: no finished runs in {results_dir}, nothing written", file=sys.stderr)
+        return
 
     first = ["variant", "repeat"]
     write_csv(results_dir / "runs.csv", run_rows, column_order(run_rows, first))
