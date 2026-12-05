@@ -238,5 +238,10 @@ for ((index = 0; index < ${#variant_names[@]}; index++)); do
     done
 done
 
-(cd "$ROOT/scripts" && uv run python summarize.py "$results_dir" &&
-    uv run --with matplotlib python plot.py "$results_dir")
+# shellcheck source=python_env.sh
+source "$ROOT/scripts/python_env.sh"
+cd "$ROOT/scripts"
+"${summarize_python[@]}" summarize.py "$results_dir"
+if ((${#plot_python[@]} > 0)); then
+    "${plot_python[@]}" plot.py "$results_dir"
+fi

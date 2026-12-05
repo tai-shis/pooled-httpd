@@ -26,8 +26,12 @@ if ((${#dirs[@]} == 0)); then
     exit 1
 fi
 
+# shellcheck source=python_env.sh
+source "$ROOT/scripts/python_env.sh"
 cd "$ROOT/scripts"
 for dir in "${dirs[@]}"; do
-    uv run python summarize.py "$dir"
+    "${summarize_python[@]}" summarize.py "$dir"
 done
-uv run --with matplotlib python plot.py "${dirs[@]}"
+if ((${#plot_python[@]} > 0)); then
+    "${plot_python[@]}" plot.py "${dirs[@]}"
+fi
