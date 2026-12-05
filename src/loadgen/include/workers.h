@@ -11,16 +11,17 @@ typedef struct {
 } worker_results;
 
 typedef struct {
-    unsigned int    seed_state;
-    struct timespec deadline;
-    struct timespec cutoff;
-    const char     *host;
-    int             port; // port fd
-    request_log     rq_log;
-    int             worker_idx;
-    worker_results  results;
-    int             rcv_timeout_ms;
-    int             snd_timeout_ms;
+    unsigned int        seed_state;
+    struct timespec     deadline;
+    struct timespec     cutoff;
+    const char         *host;
+    int                 port; // port fd
+    request_log         rq_log;
+    int                 worker_idx;
+    worker_results      results;
+    int                 rcv_timeout_ms;
+    int                 snd_timeout_ms;
+    const unsigned int *route_weights; // one weight per route_id, shared by all workers
 } worker_data;
 
 /**

@@ -131,11 +131,23 @@ We also record CPU time per request (`CLOCK_THREAD_CPUTIME_ID`), so service time
 - **Worker states:** each worker writes its entry, no lock. The stats thread is responsible for reading them
 - **Stats thread:** every ~100ms it locks the status struct to copy it. Prints after copy is complete
 - **Overhead check:** `--no-stats` runtime flag (stats on by default) used to measure the instrumentation overhead. When off, the stats struct is never created and every stats call is a no-op.
-- **Output streams:** `stdout` carries line-buffered snapshots: one `config` line at startup, then one block per snapshot made of a `snap` line (totals), one `worker` line per worker, one `route` line per route, and `end`. Counters and `_ns` fields are running sums, so a reader takes the change between two blocks for per-interval values. Request lines, errors, and the startup config go to `stderr`. Every request is logged to a file. CSV summaries are computed from request logs.
+- **Output streams:** `stdout` carries line-buffered snapshots: one `config` line at startup, then one block per snapshot made of a `snap` line (totals), one `worker` line per worker, one `route` line per route, and `end`. Counters and `_ns` fields are running sums, so a reader takes the change between two blocks for per-interval values. Request lines, errors, and the startup config go to `stderr`. CSV summaries are computed from the load generator's request log and from the running totals in the last snapshot block.
 - **Headless operation:** server never draws UI itself, so benchmarks run the same binary with no reader. If the reader stops reading the pipe, only the stats thread blocks, not the workers.
 
 ## Load generator (Part 3)
-`./loadgen` is a separate, seeded, closed-loop client: C concurrent connections, each sending its next request when the previous one completes, so load is set by C rather than an arrival rate. It records send-to-response latency per request in its own request log and discards the first N seconds of each run as warm-up. Its knobs are C, duration, and seed; route mix weights are fixed in code. To test a full queue, C must exceed pool size plus queue capacity, because a closed loop never puts more than C requests in the server. On a multi-core machine, client and server are pinned to separate cores with `taskset`.
+`./loadgen` is a separate, seeded, closed-loop client: C concurrent connections, each sending its next request when the previous one completes, so load is set by C rather than an arrival rate. It records send-to-response latency per request in its own request log and discards the first 5 seconds of each run as warm-up. Its knobs are C (`--connections`), duration (`--duration`), seed (`--seed`), and route weights (`--weights`). The flags are listed in `docs/Server Configuration.md`. To test a full queue, C must exceed pool size plus queue capacity, because a closed loop never puts more than C requests in the server. On a multi-core machine, client and server are pinned to separate cores with `taskset`.
+
+## Experiment Presets and Runner
+Each experiment has one preset in `scripts/presets/` (`e1.sh` to `e5.sh`). A preset lists the server and loadgen flags for each variant. It contains no logic.
+
+`scripts/run.sh <preset> [repeats]` runs each variant 1 to 5 times (default 3) with the same seed. For each run, it starts the server, runs the load generator, and then sends **SIGINT** to the server. If the server does not exit in 15 seconds, the runner sends SIGKILL and records it. On a multi-core machine, the runner pins the server to core 0 and the load generator to core 1 with `taskset`.
+
+The runner then calls `scripts/summarize.py` through `uv run python`. The script writes `runs.csv` (one row per run) and `summary.csv` (one row per variant, averaged over its runs). Results go to `results/<preset>-<timestamp>/`.
+- **From the load generator's request log:** throughput (all responses, and 200 responses only), mean and p95 latency, and 503 rate. These exclude warm-up.
+- **From the last snapshot block:** mean queue wait and service time, overall and per route, service time minus CPU time, contended %, and rejected count. These are running totals, so they include warm-up.
+- **From the snapshots after warm-up:** mean lock wait %.
+- **From the server's shutdown output (`server.err`):** voluntary and involuntary context switches from `getrusage()`. These cover the whole run, so they include warm-up.
+- **From the runner:** peak thread count and peak memory of the server, and how the server stopped.
 
 ## Live View and Lab Script
 `./server [flags] | ./view` connects the two through a shell pipe. The view parses snapshot lines and redraws a text dashboard:
@@ -143,7 +155,7 @@ We also record CPU time per request (`CLOCK_THREAD_CPUTIME_ID`), so service time
 - **Queue:** occupancy against capacity, and the active policy.
 - **Per-route table:** current tau, average service time, average queue wait, and request count.
 - **Totals:** requests per second, lock wait %, contended vs. uncontended acquisitions, and the 503 count.
-`./lab` is a shell script for the core system: it takes a preset and runs `./server | ./view` alongside `./loadgen`. When the load generator finishes, the script sends **SIGINT** to the server; the server drains and exits, and the view exits on pipe EOF.
+`scripts/lab.sh` is a shell script for the live demo. It takes one variant of an experiment preset (for example `scripts/lab.sh e3 fifo`), or runs the `final` preset when no preset is given (pool of 16 workers, priority queue, w = 0.5, alpha = 0.5, every route called). `--server` and `--loadgen` add flags on top of the preset. It runs `./server | ./view` in the terminal and `./loadgen` in the background. When the load generator finishes, the script sends **SIGINT** to the server. The server drains and exits, and the view exits on pipe EOF. Ctrl-C stops all three early.
 
 ## Thread Safety and Critical Sections
 We identified eight sections of shared state. There is a protection for each; the work queue is the only one that uses the semaphore buffer.
@@ -225,7 +237,7 @@ Three tools are checking concurrency. Each run becomes a test plan entry.\
 - [ ] How the acceptor is woken at shutdown: close or `shutdown()` the listen fd, or a self-pipe
 - [x] Default full-queue policy, block or reject (both are built and toggled by a flag for E5): block, set with `--full`
 - [ ] Alpha and w sweep values (week 3)
-- [ ] Warm-up window length for benchmarks
+- [x] Warm-up window length for benchmarks: 5 seconds, fixed in the load generator. The default run is 20 seconds, so 15 seconds are measured. Snapshot totals on the server include the warm-up.
 
 **Already decided:** priority mode reads the request line in the acceptor; one queue item struct serves both policies; tau has its own mutex; defaults are alpha = 0.5 and w = 1; the full-queue default is block (`--full reject` for E5); and work is split into tickets that anyone on the team can take.
 

@@ -174,7 +174,7 @@ void *worker_run(void *arg) {
         // check if request in warm-up phase - based on start time
         bool in_warmup = get_elapsed_ms(&curtime, &(w->cutoff)) > 0;
 
-        route_id        route      = route_mix(&(w->seed_state));
+        route_id        route      = route_mix(w->route_weights, &(w->seed_state));
         double          latency_ms = 0;
         int             status     = 0;
         int             req_status = run_request(w, route, &latency_ms, &status);

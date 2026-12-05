@@ -42,6 +42,16 @@ void printerr(int err) {
     case LOGPATH_TOO_LONG:
         fprintf(stderr, "Error: %d - Logpath too long. Max length is: %d\n", err, PATH_MAX);
         break;
+    case INVALID_ROUTE_WEIGHTS:
+        fprintf(stderr,
+                "Error: %d - Route weights are invalid. Use name=weight pairs separated by commas, "
+                "for example fast=50,slow=20. Names: fast, slow, bimodal, api, db.\n",
+                err, MAX_ROUTE_WEIGHT);
+        break;
+    case DURATION_OOB:
+        fprintf(stderr, "Error: %d - Duration is out of bounds. [%ds, %ds]\n", err, MIN_DURATION_S,
+                MAX_DURATION_S);
+        break;
     default:
         fprintf(stderr, "Error: %d - Unspecified error...exiting\n", err);
     }

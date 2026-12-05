@@ -6,6 +6,7 @@
 #include "queue.h"
 #include "model.h"
 #include "full_policy.h"
+#include "routes.h"
 
 typedef struct {
     // server info
@@ -17,10 +18,11 @@ typedef struct {
     full_policy  full;
 
     // loadgen info
-    const char *host;
-    int         rps; // loadgen does not currently make use as it is closed-loop
-    int         duration_s;
-    int         connections;
+    const char  *host;
+    int          rps; // loadgen does not currently make use as it is closed-loop
+    int          duration_s;
+    int          connections;
+    unsigned int route_weights[ROUTE_COUNT]; // relative share of requests per route
 
     // policy info
     double       alpha;

@@ -20,7 +20,14 @@
 #define MAX_QUEUE 256
 #define PATH_MAX 4096
 #define MAX_WAIT 60000
-#define MAX_CONNECTIONS 16
+#define MAX_CONNECTIONS 1024
+#define MAX_DURATION_S 3600
+#define MAX_ROUTE_WEIGHT 1000
+#define MAX_WEIGHTS_LENGTH 256 // longest accepted --weights value, in characters
+
+// LOADGEN TIMING
+#define WARMUP_TIME_SEC 5
+#define MIN_DURATION_S (WARMUP_TIME_SEC + 1) // at least one second measured after warm-up
 
 // ERRORS
 #define INVALID_MODEL_TYPE -2 // config.c - MOdel type is invalid
@@ -37,7 +44,9 @@
 #define MALFORMED_ARGS -13    // config.c - optind does not match argc, so there's a malformed input
 #define INVALID_FULL_POLICY -14 // config.c - Full-queue policy is invalid
 #define INVALID_CONNECTION_COUNT                                                                   \
-    -15 // config.c - Connection count invalid (this is loadgen specific)
+    -15                           // config.c - Connection count invalid (this is loadgen specific)
+#define INVALID_ROUTE_WEIGHTS -16 // config.c - Route weights list is invalid (loadgen specific)
+#define DURATION_OOB -17          // config.c - Duration Out Of Bounds (loadgen specific)
 
 // LOGGING
 #define MAX_LOG_BUFFER 4096
