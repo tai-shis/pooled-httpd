@@ -176,10 +176,10 @@ void *worker_run(void *arg) {
         // check if request in warm-up phase - based on start time
         bool in_warmup = get_elapsed_ms(&curtime, &(w->cutoff)) > 0; 
         
-        route_id route = route_mix(&(w->seed_state));
+        route_id route    = route_mix(&(w->seed_state));
         double latency_ms = 0;
-        int status = 0;
-        int req_status = run_request(w, route, &latency_ms, &status);
+        int status        = 0;
+        int req_status    = run_request(w, route, &latency_ms, &status);
         struct timespec pause = {0, 20 * 1000000L}; // 20 ms pause
 
         // only count failures outside warmup stage since server not ready
