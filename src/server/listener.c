@@ -1,4 +1,5 @@
 #include "listener.h"
+#include "constants.h"
 
 // remove once added to main and include constants.h
 #include <errno.h>
@@ -8,9 +9,10 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <poll.h>
 
 int listener_open(int port, int backlog) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
     if (fd < 0) {
         perror("socket");
         return -1;
@@ -47,8 +49,39 @@ static void backoff_ms(long ms) {
     nanosleep(&ts, NULL); /* an early wake from a signal is harmless here */
 }
 
-int accept_loop(int listen_fd, volatile sig_atomic_t *stop, conn_handler handler, void *ctx) {
+int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_handler handler, void *ctx) {
+    struct pollfd fds[2] = {
+        {.fd = wake_fd, .events = POLLIN},
+        {.fd = listen_fd, .events = POLLIN},
+    };
+    /* A negative wake_fd (for example in unit tests) means "no wake-up pipe" */
+    struct pollfd *watched = wake_fd >= 0 ? &fds[0] : &fds[1];
+    nfds_t         count   = wake_fd >= 0 ? 2 : 1;
+
     while (!*stop) {
+        int ready = poll(watched, count, -1);
+        if (ready < 0) {
+            if (errno == EINTR) { /* signal handled: loop re-checks *stop */
+                continue;
+            }
+            perror("poll");
+            return -1;
+        }
+
+        /* The handler wrote a byte: shutdown requested. Checked before accepting so a
+         * backlog of clients can't delay the exit. The byte is left in the pipe. */
+        if (wake_fd >= 0 && (fds[0].revents & POLLIN)) {
+            return 0;
+        }
+
+        if (fds[1].revents & (POLLERR | POLLNVAL | POLLHUP)) {
+            fprintf(stderr, "poll: listening socket is no longer usable\n");
+            return -1;
+        }
+        if (!(fds[1].revents & POLLIN)) {
+            continue;
+        }
+
         int cfd = accept(listen_fd, NULL, NULL);
         if (cfd >= 0) {
             handler(cfd, ctx);
@@ -58,6 +91,8 @@ int accept_loop(int listen_fd, volatile sig_atomic_t *stop, conn_handler handler
         switch (errno) {
         case EINTR:        /* signal arrived: loop re-checks *stop */
         case ECONNABORTED: /* client gave up before we accepted */
+        case EAGAIN:       /* poll said ready, but the client reset first (listen fd is
+                              non-blocking). EWOULDBLOCK is the same value on Linux. */
             continue;
         case EMFILE:
         case ENFILE: /* out of fds: don't spin, give workers time to close some */
