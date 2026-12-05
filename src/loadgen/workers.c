@@ -36,11 +36,15 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     
     // get the path and fill a GET request buffer
     const route_info *r_info = route_get(route);
+    if (!r_info) {
+        return ERROR;
+    }
+
     const char *path = r_info->path;
     char request[REQUEST_MAX];
     int req_len = snprintf(request, sizeof request, "GET %s HTTP/1.1\r\n\r\n", path);
     
-    if (req_len < 0 || (size_t)req_len >= sizeof req_len) {
+    if (req_len < 0 || (size_t)req_len >= sizeof request) {
         return ERROR;
     }
 
@@ -51,13 +55,15 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
     }
 
     // set send and receive timeouts so we don't loop forever
-    struct timeval tv_rcv = {(time_t)w->rcv_timeout_ms, 0};
-    struct timeval tv_snd = {(time_t)w->snd_timeout_ms, 0};
+    struct timeval tv_rcv = {w->rcv_timeout_ms / 1000, (w->rcv_timeout_ms & 1000) * 1000};
+    struct timeval tv_snd = {w->snd_timeout_ms / 1000, (w->snd_timeout_ms & 1000) * 1000};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_rcv, sizeof tv_rcv) == ERROR) {
+        close(fd);
         return ERROR;
     } 
 
     if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv_snd, sizeof tv_snd) == ERROR) {
+        close(fd);
         return ERROR;
     }
 
@@ -96,9 +102,11 @@ static int run_request(const worker_data *w, route_id route, double *latency_ms,
             close(fd);
             return ERROR;
         }
-        if (bytes_rcvd) {
-            break;
+
+        if (bytes_rcvd == 0) {
+            break; // connection closed
         }
+
         if (head_len < HEADER_MAX - 1) {
             size_t room = HEADER_MAX - 1 - head_len;
             size_t take = (size_t)bytes_rcvd < room ? (size_t)bytes_rcvd : room;
@@ -162,7 +170,6 @@ void *worker_run(void *arg) {
         }
 
         if (get_elapsed_ms(&curtime, &(w->deadline)) <= 0) {
-            w->results.failures++;
             break;
         }
         
@@ -175,8 +182,7 @@ void *worker_run(void *arg) {
         int req_status = run_request(w, route, &latency_ms, &status);
         struct timespec pause = {0, 20 * 1000000L}; // 20 ms pause
 
-        // count failures before checking for warmup and continuing
-        // because request failure in warmup should still be tracked
+        // only count failures outside warmup stage since server not ready
         if (req_status == ERROR) {
             if (!in_warmup) {
                 w->results.failures++;
