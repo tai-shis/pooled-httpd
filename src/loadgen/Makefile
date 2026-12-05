@@ -1,5 +1,7 @@
 NAME := loadgen
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+# test_workers runs on fixed time windows and takes ~12s
+TEST_TIMEOUT ?= 30
 include $(ROOT)/config.mk
 
 OBJDIR  := bin/$(VARIANT)

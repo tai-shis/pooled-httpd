@@ -90,6 +90,9 @@ static void *server_main(void *arg) {
                 usleep(10000);
             }
         } else {
+            /* Caps the worker at ~1000 connections/s so the suite does not
+             * fill the kernel's conntrack table, which drops new SYNs. */
+            usleep(1000);
             if (s->part1_len) {
                 send(c, s->part1, s->part1_len, MSG_NOSIGNAL);
             }
