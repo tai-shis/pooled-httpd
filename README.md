@@ -1,5 +1,6 @@
 # How to build
-`make all` will build all executables and tests
+**In the top level directory of the project:**\
+`make all` will build all executables and tests\
 `make test` will build and run all necessary files, executables, and run every test that is built.
 
 # Server Configuration Flags
