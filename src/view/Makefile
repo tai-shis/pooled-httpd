@@ -5,7 +5,7 @@ include $(ROOT)/config.mk
 OBJDIR  := bin/$(VARIANT)
 SRCS    := $(wildcard *.c)
 OBJS    := $(SRCS:%.c=$(OBJDIR)/%.o)
-TARGET  := $(ROOT)/$(NAME)
+TARGET  := $(ROOT)/$(NAME)$(BIN_SUFFIX)
 
 CFLAGS  += -Iinclude -I$(COMMON_DIR)/include
 
@@ -47,6 +47,6 @@ test: $(TEST_BINS)
 	done
 
 clean:
-	rm -rf bin $(TARGET)
+	rm -rf bin $(ROOT)/$(NAME) $(ROOT)/$(NAME)-debug $(ROOT)/$(NAME)-tsan
 
 -include $(OBJS:.o=.d)

@@ -4,13 +4,17 @@ VARIANT ?= release
 BASE_CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -D_POSIX_C_SOURCE=200809L -MMD -MP
 LDLIBS      := -pthread
 
+# Debug and TSan binaries get a suffix, so they never replace the release binary
 ifeq ($(VARIANT),release)
-  VFLAGS  := -O2 -DNDEBUG
+  VFLAGS     := -O2 -DNDEBUG
+  BIN_SUFFIX :=
 else ifeq ($(VARIANT),debug)
-  VFLAGS  := -O0 -g3 -DDEBUG
+  VFLAGS     := -O0 -g3 -DDEBUG
+  BIN_SUFFIX := -debug
 else ifeq ($(VARIANT),tsan)
-  VFLAGS  := -O1 -g -fno-omit-frame-pointer -fsanitize=thread
-  LDFLAGS += -fsanitize=thread
+  VFLAGS     := -O1 -g -fno-omit-frame-pointer -fsanitize=thread
+  BIN_SUFFIX := -tsan
+  LDFLAGS    += -fsanitize=thread
 else
   $(error Unknown VARIANT '$(VARIANT)' (use release, debug, or tsan))
 endif
