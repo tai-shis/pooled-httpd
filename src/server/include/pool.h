@@ -21,9 +21,15 @@ typedef struct pool pool;
 pool *pool_start(int worker_count, queue *q, service_time *service_times, stats *server_stats,
                  int receive_timeout_ms, int send_timeout_ms);
 
-/* Calls shutdown_queue(q), joins every worker, then frees the pool.
- * Items still in the queue are served before workers exit.
+/* Calls shutdown_queue(q) and joins every worker. Items still in the queue are
+ * served before workers exit. Worker info stays readable until pool_free().
  * Safe to call with NULL. */
+void pool_drain(pool *p);
+
+/* Frees the pool. Call only after pool_drain(). Safe to call with NULL. */
+void pool_free(pool *p);
+
+/* pool_drain() then pool_free(). Safe to call with NULL. */
 void pool_stop(pool *p);
 
 /* Number of workers running. 0 for a NULL pool. */
@@ -44,7 +50,7 @@ typedef struct {
     uint64_t contended;      /* pops that had to block on the queue mutex */
 } worker_info;
 
-/* Reads workers[index] into out. Call only between pool_start() and pool_stop(). */
+/* Reads workers[index] into out. Call only between pool_start() and pool_free(). */
 void pool_get_worker_info(const pool *p, int index, worker_info *out);
 
 #endif

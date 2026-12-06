@@ -121,7 +121,7 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, stats 
         self->id     = i;
         self->state  = WORKER_IDLE;
         self->route  = ROUTE_UNKNOWN;
-        if (pthread_create(&self->thread, NULL, worker_main, self) != 0) {
+        if (pthread_create(&self->thread, NULL, worker_main, self) != SUCCESS) {
             pool_stop(p); /* stops the ones already running */
             return NULL;
         }
@@ -134,7 +134,7 @@ pool *pool_start(int worker_count, queue *q, service_time *service_times, stats 
     return p;
 }
 
-void pool_stop(pool *p) {
+void pool_drain(pool *p) {
     if (!p) {
         return;
     }
@@ -143,9 +143,20 @@ void pool_stop(pool *p) {
     for (int i = 0; i < p->count; i++) {
         pthread_join(p->workers[i].thread, NULL);
     }
+}
+
+void pool_free(pool *p) {
+    if (!p) {
+        return;
+    }
 
     free(p->workers);
     free(p);
+}
+
+void pool_stop(pool *p) {
+    pool_drain(p);
+    pool_free(p);
 }
 
 int pool_get_worker_count(const pool *p) {

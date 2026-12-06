@@ -101,7 +101,7 @@ static void handle_connection(int fd, void *ctx) {
 /* Prints r_usage  */
 static void print_rusage() {
     struct rusage usage;
-    int ru_status = getrusage(RUSAGE_SELF, &usage);
+    int           ru_status = getrusage(RUSAGE_SELF, &usage);
     if (ru_status == ERROR) {
         return;
     }
@@ -114,13 +114,13 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); /* a pipe is fully buffered by default */
 
     config server_config;
-    int    config_status = config_parse(&server_config, argc, argv); 
+    int    config_status = config_parse(&server_config, argc, argv);
 
     if (config_status != SUCCESS) {
         printerr(config_status);
         return 1;
     }
-    
+
     if (install_signals() == ERROR) {
         return 1;
     }
@@ -204,18 +204,22 @@ int main(int argc, char **argv) {
         .receive_timeout_ms = server_config.rcv_timeout_ms,
         .send_timeout_ms    = server_config.snd_timeout_ms,
     };
-    exit_code = accept_loop(listen_fd, signals_stop_flag(), signals_wake_fd(), handle_connection, &acceptor) == 0 ? 0 : 1;
+    exit_code = accept_loop(listen_fd, signals_stop_flag(), signals_wake_fd(), handle_connection,
+                            &acceptor) == 0
+                    ? 0
+                    : 1;
 
 cleanup:
     if (listen_fd >= 0) {
         close(listen_fd);
     }
-    stats_thread_stop(snapshots); /* before pool_stop: it reads worker states */
-    pool_stop(p);                 /* calls shutdown_queue, joins workers */
+    pool_drain(p);                /* calls shutdown_queue, serves what is queued, joins workers */
     tpr_stop(threads);            /* waits until no request thread is still recording */
+    stats_thread_stop(snapshots); /* after the drain, so its last block counts every request */
+    pool_free(p);                 /* after stats_thread_stop: it reads worker states */
     free_queue(q);                /* NULL q guarded in free_queue */
     service_time_destroy(service_times);
-    free_stats(server_stats); /* after pool_stop: no worker can still record */
+    free_stats(server_stats); /* after pool_drain: no worker can still record */
     signals_close();
     print_rusage();
     return exit_code;

@@ -160,8 +160,11 @@ static void *stats_thread_main(void *arg) {
     clock_gettime(CLOCK_MONOTONIC, &start);
     previous_time = start;
 
-    while (!atomic_load(&self->should_stop)) {
+    bool stopping = false;
+    while (!stopping) {
         wait_for_next_snapshot();
+
+        stopping = atomic_load(&self->should_stop);
 
         clock_gettime(CLOCK_MONOTONIC, &now);
         stats_copy_snapshot(sources->server_stats, &current);
