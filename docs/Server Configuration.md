@@ -26,10 +26,13 @@ Every flag is optional. Anything you leave out keeps its default, and the full a
 | `--logpath` | string | any path up to 4095 characters | `server.log` | `LOGPATH_TOO_LONG` (-12) |
 | `--quiet` | none | (a plain on/off switch) | off | n/a |
 | `--no-stats` | none | (a plain on/off switch) | stats on | n/a |
+| `--connections` | integer | 1-1024 | 8 | `INVALID_CONNECTION_COUNT` | 
 
 All bounds are inclusive: `--port 1024` and `--port 65535` are both accepted, and `--port 1023` and `--port 65536` are not.
 
 `--threads`, `--capacity`, `--policy`, and `--full` only apply to `--model pool`. Thread-per-request has no pool or queue, so it accepts these flags and ignores them.
+
+`--connections` is *only* for `loadgen` startup settings. `loadgen` takes the same command line arugments as the server and should match the arguments used to set up the server *minus* `--connections` flag for reasons just stated. 
 
 ## Examples
 
