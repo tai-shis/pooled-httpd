@@ -1,0 +1,124 @@
+# How to build
+`make all` will build all executables and tests
+`make test` will build and run all necessary files, executables, and run every test that is built.
+
+# Server Configuration Flags
+
+Usage:
+
+```
+./server [--flag value | --flag=value] ...
+```
+
+Every flag is optional. Anything you leave out keeps its default, and the full active config is printed to stderr at startup, so each run records what it tested.
+
+## Flag reference
+
+| Flag | Takes | Valid values | Default | Error if invalid |
+|---|---|---|---|---|
+| `--model` | string | `pool`, `tpr` | `pool` | `INVALID_MODEL_TYPE` (-2) |
+| `--policy` | string | `fifo`, `priority` | `fifo` | `INVALID_QUEUE_TYPE` (-3) |
+| `--full` | string | `block`, `reject` | `block` | `INVALID_FULL_POLICY` (-14) |
+| `--threads` | integer | 1 to 256 | `4` | `THREAD_NUM_OOB` (-4) |
+| `--capacity` | integer | 1 to 256 | `64` | `QUEUE_CAP_OOB` (-5) |
+| `--port` | integer | 1024 to 65535 | `8080` | `PORT_RANGE_OOB` (-6) |
+| `--alpha` | decimal | 0.0 to 1.0 | `0.5` | `ALPHA_VAL_OOB` (-7) |
+| `--w` | decimal | 0.0 to 10.0 | `1.0` | `WEIGHT_VAL_OOB` (-8) |
+| `--seed` | integer | 0 to 2147483647 (`INT_MAX`) | `1` | `SEED_VAL_OOB` (-9) |
+| `--receive` | integer (ms) | 1 to 60000 | `5000` | `RCV_WAIT_OOB` (-10) |
+| `--send` | integer (ms) | 1 to 60000 | `5000` | `SND_WAIT_OOB` (-11) |
+| `--logpath` | string | any path up to 4095 characters | `server.log` | `LOGPATH_TOO_LONG` (-12) |
+| `--quiet` | none | (a plain on/off switch) | off | n/a |
+| `--no-stats` | none | (a plain on/off switch) | stats on | n/a |
+| `--connections` | integer | 1-1024 | 8 | `INVALID_CONNECTION_COUNT` | 
+
+All bounds are inclusive: `--port 1024` and `--port 65535` are both accepted, and `--port 1023` and `--port 65536` are not.
+
+`--threads`, `--capacity`, `--policy`, and `--full` only apply to `--model pool`. Thread-per-request has no pool or queue, so it accepts these flags and ignores them.
+
+`--connections` is *only* for `loadgen` startup settings. `loadgen` takes the same command line arugments as the server and should match the arguments used to set up the server *minus* `--connections` flag for reasons just stated. 
+
+## Examples
+
+Defaults (FIFO, pool of 4 workers, queue of 64, block on a full queue, port 8080):
+
+```bash
+./server
+```
+
+Priority queue with a larger weight on predicted length:
+
+```bash
+./server --policy priority --alpha 0.5 --w 1.5
+```
+
+FIFO control run for a priority experiment (w = 0 behaves as FIFO):
+
+```bash
+./server --policy priority --w 0
+```
+
+Thread-per-request baseline on its own port, with no stderr request lines:
+
+```bash
+./server --model tpr --port 9090 --quiet
+```
+
+Fully specified run for an experiment preset:
+
+```bash
+./server --model pool --policy priority --full reject --threads 8 --capacity 128 \
+         --alpha 0.3 --w 1 --seed 42 --receive 2000 --send 2000 \
+         --logpath e3_priority.log
+```
+# Load Generator Flags
+
+Usage:
+
+```
+./loadgen [--flag value | --flag=value] ...
+```
+
+`./loadgen` uses the same flag parser as `./server`. It uses `--port`, `--seed`, `--receive`, `--send`, `--logpath`, and `--quiet` from the table above, and the flags below. Each program accepts the other program's flags and ignores them.
+
+| Flag | Takes | Valid values | Default | Error if invalid |
+|---|---|---|---|---|
+| `--connections` | integer | 1 to 1024 | `8` | `INVALID_CONNECTION_COUNT` (-15) |
+| `--duration` | integer (s) | 6 to 3600 | `20` | `DURATION_OOB` (-17) |
+| `--weights` | list | `name=weight` pairs, separated by commas | `fast=50,slow=20,bimodal=30,api=30` | `INVALID_ROUTE_WEIGHTS` (-16) |
+
+`--duration` includes the 5-second warm-up. The load generator does not log requests during warm-up, so the minimum of 6 gives at least 1 measured second.
+
+`--weights` rules:
+- Names are the route paths without the slash: `fast`, `slow`, `bimodal`, `api`, `db`.
+- Each weight is an integer from 0 to 1000. A route gets requests in proportion to its weight.
+- A route that is not in the list gets weight 0.
+- Each name can occur one time only. The total of the weights must be more than 0.
+- The full value can have a maximum of 255 characters.
+
+## Load generator examples
+
+Defaults (8 connections, 20 seconds, all four main routes):
+
+```bash
+./loadgen
+```
+
+CPU-heavy mix with 32 connections, for E2:
+
+```bash
+./loadgen --connections 32 --weights fast=50,slow=20
+```
+
+Sleep-only mix, for E2:
+
+```bash
+./loadgen --connections 32 --weights api=1
+```
+
+Full run with its own log file:
+
+```bash
+./loadgen --port 9090 --connections 16 --duration 30 --seed 42 \
+          --weights fast=50,slow=20,bimodal=30 --logpath e3_loadgen.log --quiet
+```
