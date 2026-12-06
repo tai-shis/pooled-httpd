@@ -3,7 +3,6 @@
 #include "constants.h"
 
 #include <pthread.h>
-#include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -179,19 +178,9 @@ static void *stats_thread_main(void *arg) {
     return NULL;
 }
 
-static int create_thread_without_shutdown_signals(stats_thread *self) {
-    sigset_t shutdown_signals;
-    sigset_t previous_mask;
-
-    sigemptyset(&shutdown_signals);
-    sigaddset(&shutdown_signals, SIGINT);
-    sigaddset(&shutdown_signals, SIGTERM);
-
-    pthread_sigmask(SIG_BLOCK, &shutdown_signals, &previous_mask);
-    int result = pthread_create(&self->thread, NULL, stats_thread_main, self);
-    pthread_sigmask(SIG_SETMASK, &previous_mask, NULL);
-
-    return result;
+static int create_stats_thread(stats_thread *self) {
+    return pthread_create(&self->thread, NULL, stats_thread_main, self) == SUCCESS ? SUCCESS
+                                                                                   : ERROR;
 }
 
 stats_thread *stats_thread_start(const stats_sources *sources) {
@@ -207,7 +196,7 @@ stats_thread *stats_thread_start(const stats_sources *sources) {
     self->sources = *sources;
     atomic_init(&self->should_stop, false);
 
-    if (create_thread_without_shutdown_signals(self) != SUCCESS) {
+    if (create_stats_thread(self) != SUCCESS) {
         free(self);
         return NULL;
     }

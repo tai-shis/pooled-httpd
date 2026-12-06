@@ -49,7 +49,7 @@ static void backoff_ms(long ms) {
     nanosleep(&ts, NULL); /* an early wake from a signal is harmless here */
 }
 
-int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_handler handler, void *ctx) {
+int accept_loop(int listen_fd, atomic_int *stop, int wake_fd, conn_handler handler, void *ctx) {
     struct pollfd fds[2] = {
         {.fd = wake_fd, .events = POLLIN},
         {.fd = listen_fd, .events = POLLIN},
@@ -58,7 +58,7 @@ int accept_loop(int listen_fd, volatile sig_atomic_t *stop, int wake_fd, conn_ha
     struct pollfd *watched = wake_fd >= 0 ? &fds[0] : &fds[1];
     nfds_t         count   = wake_fd >= 0 ? 2 : 1;
 
-    while (!*stop) {
+    while (!atomic_load(stop)) {
         int ready = poll(watched, count, -1);
         if (ready < 0) {
             if (errno == EINTR) { /* signal handled: loop re-checks *stop */

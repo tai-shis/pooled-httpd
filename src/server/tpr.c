@@ -42,11 +42,7 @@ static void *request_main(void *arg) {
     return NULL;
 }
 
-/* A request thread must not take a shutdown signal: one delivered here would not interrupt the
- * acceptor's blocking accept(), so the server would not stop until the next connection. */
 static int create_request_thread(tpr_request *request) {
-    sigset_t       shutdown_signals;
-    sigset_t       previous_mask;
     pthread_attr_t attributes;
     pthread_t      thread; /* unused: the thread is detached */
     int            status;
@@ -58,13 +54,7 @@ static int create_request_thread(tpr_request *request) {
     }
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
 
-    sigemptyset(&shutdown_signals);
-    sigaddset(&shutdown_signals, SIGINT);
-    sigaddset(&shutdown_signals, SIGTERM);
-
-    pthread_sigmask(SIG_BLOCK, &shutdown_signals, &previous_mask);
     status = pthread_create(&thread, &attributes, request_main, request);
-    pthread_sigmask(SIG_SETMASK, &previous_mask, NULL);
 
     pthread_attr_destroy(&attributes);
     return status;
