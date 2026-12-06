@@ -146,13 +146,15 @@ static void log_result(const worker_data *w, route_id route, double latency_ms, 
         return;
     }
 
+    ssize_t ignored = 0;
     if (w->rq_log.log_fd != NO_FILE_LOGGING) {
-        write(w->rq_log.log_fd, line, (size_t)len);
+        ignored = write(w->rq_log.log_fd, line, (size_t)len);
     }
 
     if (w->rq_log.copy_to_stderr) {
-        write(STDERR_FILENO, line, (size_t)len);
+        ignored = write(STDERR_FILENO, line, (size_t)len);
     }
+    (void)ignored;
 }
 
 void *worker_run(void *arg) {

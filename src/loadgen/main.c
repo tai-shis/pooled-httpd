@@ -30,8 +30,6 @@ int main(int argc, char *argv[]) {
     }
     print_config(&cfg, stderr);
 
-    const char *host = cfg.host ? cfg.host : HOST;
-
     request_log *log = initialize_request_log(cfg.log_path, !cfg.quiet);
     if (!log) {
         perror("loadgen: initialize_request_log() failed");

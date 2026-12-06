@@ -28,8 +28,8 @@ request_status request_parse(const char *request, route_id *out_route) {
     }
 
     // Get first line of the request
-    const char line[MAX_REQ_LINE_LEN + 1];
-    int        status = get_first_line(request, line, sizeof line);
+    char line[MAX_REQ_LINE_LEN + 1];
+    int  status = get_first_line(request, line, sizeof line);
     if (status != SUCCESS) {
         return REQ_BAD_REQ;
     }

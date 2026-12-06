@@ -45,7 +45,8 @@ void printerr(int err) {
     case INVALID_ROUTE_WEIGHTS:
         fprintf(stderr,
                 "Error: %d - Route weights are invalid. Use name=weight pairs separated by commas, "
-                "for example fast=50,slow=20. Names: fast, slow, bimodal, api, db.\n",
+                "for example fast=50,slow=20. Names: fast, slow, bimodal, api, db. Max weight "
+                "is %d.\n",
                 err, MAX_ROUTE_WEIGHT);
         break;
     case DURATION_OOB:
